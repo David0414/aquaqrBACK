@@ -1,0 +1,2 @@
+ALTER TABLE public."Machine" ADD COLUMN IF NOT EXISTS "price5LCents" INTEGER;
+ALTER TABLE public."Machine" ADD COLUMN IF NOT EXISTS "price10LCents" INTEGER;

@@ -211,6 +211,8 @@ model Machine {
   partnerId             String?
   partner               User? @relation("PartnerMachines", fields: [partnerId], references: [id], onDelete: SetNull)
   pricePerGarrafonCents Int      @default(3500)
+  price5LCents          Int?
+  price10LCents         Int?
   status                String   @default("ONLINE")
   isActive              Boolean  @default(true)
   coinsEnabled          Boolean  @default(false)
@@ -327,4 +329,35 @@ model UserPromotionSelection {
   @@index([userId, monthKey])
   @@index([promotionKey, monthKey])
   @@index([userId, expiresAt])
+}
+
+model MachineMaintenance {
+  machineId                 String    @id
+  sanitizerUserId           String?
+  sanitizationIntervalDays  Int       @default(7)
+  technicalIntervalDays     Int       @default(15)
+  labIntervalDays           Int       @default(30)
+  uvInstalledAt             DateTime?
+  alertCycleKey             String?
+  alertLevelSent            Int       @default(0)
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  @@index([sanitizerUserId])
+}
+
+model MaintenanceRecord {
+  id            String   @id @default(cuid())
+  machineId     String
+  kind          String
+  performedById String?
+  performedAt   DateTime @default(now())
+  data          Json?
+  photos        Json?
+  labResult     String?
+  labReport     String?
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  @@index([machineId, kind, performedAt])
 }

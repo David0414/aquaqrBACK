@@ -74,6 +74,9 @@ app.options('*', cors(corsOptions));
 app.use('/webhooks', express.raw({ type: 'application/json' }), webhookRouter);
 
 // 2) Resto con JSON
+// Mantenimiento: acepta fotos y reportes (cuerpos más grandes)
+app.use('/api/maintenance', express.json({ limit: '12mb' }), require('./routes/maintenance'));
+
 app.use(express.json());
 app.use('/stickers', express.static(path.join(__dirname, '..', 'stickers')));
 
@@ -115,3 +118,6 @@ const port = process.env.PORT || 8787;
 app.listen(port, () => {
   console.log(`API on http://localhost:${port}`);
 });
+
+// Alertas escalonadas de sanitización
+require('./utils/maintenanceAlerts').startMaintenanceAlerts();

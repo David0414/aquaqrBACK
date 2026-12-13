@@ -25,6 +25,15 @@ function buildMachineSettings(body, existing, principal) {
     if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1000000) throw error('Ingresa un precio válido para el garrafón');
     data.pricePerGarrafonCents = amount;
   }
+  for (const [field, liters] of [['price5LCents', 5], ['price10LCents', 10]]) {
+    const pesosField = `price${liters}L`;
+    if (body[field] === undefined && body[pesosField] === undefined) continue;
+    const raw = body[field] !== undefined ? body[field] : body[pesosField];
+    if (raw === null || raw === '') { data[field] = null; continue; }
+    const amount = body[field] !== undefined ? Number(raw) : Math.round(Number(raw) * 100);
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1000000) throw error(`Ingresa un precio válido para ${liters} litros`);
+    data[field] = amount;
+  }
   if (body.status !== undefined) {
     const status = String(body.status).toUpperCase();
     if (!['ONLINE', 'OFFLINE', 'MAINTENANCE', 'INSTALLING'].includes(status)) throw error('Estado operativo inválido');
