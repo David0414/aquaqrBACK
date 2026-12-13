@@ -88,9 +88,21 @@ async function ensureUserAndWallet(userId) {
   });
 }
 
-function totalForLiters(ltrs, pricePerLiterCents = PRICE_PER_LITER_CENTS) {
-  // total en centavos, entero
-  return Math.round(ltrs * pricePerLiterCents);
+function totalForLiters(ltrs, pricing = PRICE_PER_LITER_CENTS) {
+  // total en centavos, entero. Si la máquina tiene precio propio por tamaño, se usa ese.
+  if (pricing && typeof pricing === 'object') {
+    const fixed = pricing.pricesByLiters?.[ltrs];
+    if (Number.isInteger(fixed) && fixed > 0) return fixed;
+    return Math.round(ltrs * pricing.pricePerLiterCents);
+  }
+  return Math.round(ltrs * pricing);
+}
+
+// Parte del total cubierta por membresía (litros cubiertos sobre litros comprados).
+function coveredCentsFor(totalCents, ltrs, coveredLiters) {
+  if (!coveredLiters) return 0;
+  if (coveredLiters >= ltrs) return totalCents;
+  return Math.min(totalCents, Math.round(totalCents * coveredLiters / ltrs));
 }
 
 function totalAvailableBalanceCents(wallet) {
@@ -204,11 +216,19 @@ async function getMachinePricing(machineIdValue, hardwareIdValue) {
 
   const pricePerGarrafonCents = sanitizePricePerGarrafonCents(machine?.pricePerGarrafonCents);
   const pricePerLiterCents = Math.round(pricePerGarrafonCents / GARRAFON_LITERS);
+  const sizePrice = (value, liters) => (Number.isInteger(value) && value > 0
+    ? value : Math.round(pricePerGarrafonCents * liters / GARRAFON_LITERS));
+  const pricesByLiters = {
+    [LITERS_QUARTER]: sizePrice(machine?.price5LCents, LITERS_QUARTER),
+    [LITERS_HALF]: sizePrice(machine?.price10LCents, LITERS_HALF),
+    [LITERS_FULL]: pricePerGarrafonCents,
+  };
 
   return {
     machine,
     pricePerGarrafonCents,
     pricePerLiterCents,
+    pricesByLiters,
   };
 }
 
@@ -1169,8 +1189,8 @@ router.post('/', requireAuth, async (req, res) => {
     const safeMachineId = normalizeMachineId(machineId);
     const commandHardwareId = controlHardwareId(hardwareId, safeMachineId);
     const pricing = await getMachinePricing(safeMachineId, commandHardwareId);
-    const pricePerLiterCents = pricing.pricePerLiterCents;
-    const totalCents = totalForLiters(ltrs, pricePerLiterCents);
+    const totalCents = totalForLiters(ltrs, pricing);
+    const pricePerLiterCents = Math.round(totalCents / ltrs);
 
     await ensureUserAndWallet(userId);
     await requireMachineLockOwner(safeMachineId, userId, {
@@ -1187,7 +1207,7 @@ router.post('/', requireAuth, async (req, res) => {
     const walletSnapshot = walletBalanceSnapshot(wallet);
 
     const coverage = await membershipCoverage(prisma, userId, ltrs, pricing.machine?.id || safeMachineId);
-    const membershipCoveredCents = Math.min(totalCents, Math.round(coverage.coveredLiters * pricePerLiterCents));
+    const membershipCoveredCents = coveredCentsFor(totalCents, ltrs, coverage.coveredLiters);
     const payableCents = Math.max(0, totalCents - membershipCoveredCents);
     if (walletSnapshot.balanceCents < payableCents) {
       return res.status(400).json({
@@ -1453,6 +1473,7 @@ router.get('/config', async (req, res) => {
       garrafonLiters: GARRAFON_LITERS,
       pricePerGarrafonCents: pricing.pricePerGarrafonCents,
       pricePerLiterCents: pricing.pricePerLiterCents,
+      pricesByLiters: pricing.pricesByLiters,
       defaultPulsesPerLiter: DEFAULT_PULSES_PER_LITER,
       pulsesPerLiter,
       hardwareId,
@@ -1660,9 +1681,9 @@ router.get('/coverage', requireAuth, async (req, res) => {
     const liters = Number(req.query.liters);
     if (!ALLOWED_LITERS.has(liters)) return res.status(400).json({ error: 'Litros inválidos' });
     const pricing = await getMachinePricing(req.query.machineId, req.query.hardwareId);
-    const totalCents = totalForLiters(liters, pricing.pricePerLiterCents);
+    const totalCents = totalForLiters(liters, pricing);
     const coverage = await membershipCoverage(prisma, req.auth.userId, liters, pricing.machine?.id || normalizeMachineId(req.query.machineId));
-    const membershipCoveredCents = Math.min(totalCents, Math.round(coverage.coveredLiters * pricing.pricePerLiterCents));
+    const membershipCoveredCents = coveredCentsFor(totalCents, liters, coverage.coveredLiters);
     return res.json({ liters, totalCents, membershipCoveredLiters: coverage.coveredLiters, membershipCoveredCents,
       payableCents: totalCents - membershipCoveredCents, pricePerLiterCents: pricing.pricePerLiterCents });
   } catch (error) { return res.status(error.statusCode || 500).json({ error: error.message || 'No se pudo calcular tu compra' }); }
@@ -1678,7 +1699,7 @@ router.get('/quote', async (req, res) => {
   }
   const hardwareId = controlHardwareId(req.query?.hardwareId, req.query?.machineId);
   const pricing = await getMachinePricing(req.query?.machineId, hardwareId);
-  const totalCents = totalForLiters(ltrs, pricing.pricePerLiterCents);
+  const totalCents = totalForLiters(ltrs, pricing);
   res.json({
     liters: ltrs,
     totalCents,
