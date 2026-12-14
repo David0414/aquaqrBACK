@@ -1,4 +1,5 @@
 // src/routes/maintenance.js
+const { flattenPhotos } = require('../utils/technicalReview');
 const express = require('express');
 const { prisma } = require('../db');
 const { requireAuth } = require('../utils/auth');
@@ -154,7 +155,7 @@ router.get('/machines/:id/records/:recordId/media', requireManagedMachine(), asy
       select: { photos: true, labReport: true } });
     if (!record) throw fail('Registro no encontrado', 404);
     res.set('Cache-Control', 'no-store');
-    return res.json({ photos: record.photos || [], report: record.labReport || null });
+    return res.json({ photos: flattenPhotos(record.photos).map((item) => item.src), items: flattenPhotos(record.photos), report: record.labReport || null });
   } catch (error) { return send(res, error, 'media'); }
 });
 

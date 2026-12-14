@@ -2,6 +2,7 @@
 // Mantenimiento de máquinas: sanitización semanal (socio o encargado),
 // revisión técnica (cada 15 días) y análisis de laboratorio (mensual).
 const { prisma } = require('../db');
+const { buildTechnicalReview } = require('./technicalReview');
 
 const DAY_MS = 86400000;
 const KINDS = { SANITIZATION: 'SANITIZATION', TECHNICAL: 'TECHNICAL', LAB: 'LAB' };
@@ -70,18 +71,6 @@ function cleanText(value, max = 1000) {
   return String(value).trim().slice(0, max) || null;
 }
 
-function cleanNumber(value, { min = 0, max = 100000 } = {}) {
-  if (value === undefined || value === null || value === '') return null;
-  const number = Number(value);
-  if (!Number.isFinite(number) || number < min || number > max) throw fail('Revisa los números capturados');
-  return Math.round(number * 100) / 100;
-}
-
-function cleanBool(value) {
-  if (value === undefined || value === null || value === '') return null;
-  return value === true || value === 'true' || value === 'si';
-}
-
 function parsePhotos(photos, { min, max }) {
   const list = Array.isArray(photos) ? photos : [];
   if (list.length < min) throw fail(min === 1 ? 'Agrega al menos una foto' : `Agrega al menos ${min} fotos`);
@@ -98,33 +87,8 @@ function buildSanitization(body) {
 }
 
 function buildTechnical(body) {
-  const r = body?.readings || {};
-  const tdsIn = cleanNumber(r.tdsIn, { max: 5000 });
-  const tdsOut = cleanNumber(r.tdsOut, { max: 5000 });
-  const data = {
-    rawChlorinePresent: cleanBool(r.rawChlorinePresent),
-    chlorineAddedMl: cleanNumber(r.chlorineAddedMl, { max: 1000 }),
-    tdsIn,
-    hardnessIn: cleanNumber(r.hardnessIn, { max: 5000 }),
-    sedimentFilter: cleanText(r.sedimentFilter, 30),
-    carbonFilter: cleanText(r.carbonFilter, 30),
-    chlorineAfterCarbon: cleanBool(r.chlorineAfterCarbon),
-    softenerSalt: cleanText(r.softenerSalt, 30),
-    hardnessOut: cleanNumber(r.hardnessOut, { max: 5000 }),
-    tdsOut,
-    rejectionPercent: tdsIn && tdsOut !== null && tdsIn > 0 ? Math.round((1 - tdsOut / tdsIn) * 1000) / 10 : null,
-    pumpPressurePsi: cleanNumber(r.pumpPressurePsi, { max: 500 }),
-    fillSeconds: cleanNumber(r.fillSeconds, { max: 3600 }),
-    volumeOk: cleanBool(r.volumeOk),
-    uvOn: cleanBool(r.uvOn),
-    quartzCleaned: cleanBool(r.quartzCleaned),
-    uvReplaced: cleanBool(r.uvReplaced),
-    leaks: cleanBool(r.leaks),
-    deepSanitized: cleanBool(r.deepSanitized),
-    partnerSanitizationOk: cleanBool(r.partnerSanitizationOk),
-  };
-  if (tdsIn === null || tdsOut === null) throw fail('Captura el TDS de entrada y el de producto');
-  return { data, photos: parsePhotos(body?.photos, { min: 0, max: 3 }), notes: cleanText(body?.notes, 1000) };
+  const { data, photos } = buildTechnicalReview(body);
+  return { data, photos, notes: cleanText(body?.notes, 1000) };
 }
 
 function buildLab(body) {
