@@ -4,6 +4,7 @@ const { requireManagedMachine, requireAdministrator } = require('../utils/manage
 const { UUID } = require('../utils/clip');
 const { premiumQuote, activeMachinePremium, reconcileMachinePremium, PREMIUM_PLANS } = require('../utils/machinePremium');
 const { machineSales } = require('../utils/machineSales');
+const { loadDashboard } = require('../utils/partnerDashboard');
 const { transparentConfig, chargeTransparentPayment, paymentCustomerFromUser } = require('../utils/clipTransparent');
 const router = express.Router();
 const paymentResponse = (payment) => ({ paymentId: payment.id, amountCents: payment.amountCents, status: payment.status,
@@ -40,6 +41,20 @@ router.get('/machines/:id/statistics', requireManagedMachine(), async (req, res)
     const sales = await machineSales(prisma, [machineId], new Date(Date.now() - 30 * 86400000));
     res.set('Cache-Control', 'no-store');
     return res.json({ machineId, sales });
+  } catch (error) { return fail(res, error); }
+});
+
+// Panel del socio (mes elegido): indicadores, comparación con el mes anterior al mismo día y series de gráficas.
+// Mismo acceso que las estadísticas: el administrador siempre; el socio con Premium activo.
+router.get('/machines/:id/dashboard', requireManagedMachine(), async (req, res) => {
+  try {
+    const machineId = req.managedMachine.id;
+    if (req.management.role !== 'ADMIN' && !await activeMachinePremium(prisma, machineId)) {
+      return res.status(403).json({ error: 'PREMIUM_REQUIRED', message: 'Activa Premium para consultar el panel de esta máquina.' });
+    }
+    const dashboard = await loadDashboard(machineId, String(req.query.month || ''));
+    res.set('Cache-Control', 'no-store');
+    return res.json({ machineId, ...dashboard });
   } catch (error) { return fail(res, error); }
 });
 
