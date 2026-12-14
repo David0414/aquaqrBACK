@@ -29,7 +29,9 @@ async function chargeDispenseTx(tx, record, debitWalletBalanceTx) {
     ledger = await tx.ledgerEntry.create({ data: { userId: existing.userId, type: 'DEBIT', amountCents: amountToCharge,
       currency: existing.currency, description: `Dispensado de agua - ${existing.liters}L${coveredLiters ? ` (${coveredLiters}L de membresía)` : ''}`,
       source: externalId, externalId: posted.length ? `DISPENSE_ADJUST:${existing.id}:${Date.now()}` : externalId, status: 'POSTED' } });
-    await tx.dispense.update({ where: { id: existing.id }, data: { membershipCoveredLiters: coveredLiters, membershipCoveredCents: coveredCents } });
+    // promoFundedCents: parte pagada con saldo de promoción/recompensas (para los cortes del socio).
+    await tx.dispense.update({ where: { id: existing.id }, data: { membershipCoveredLiters: coveredLiters, membershipCoveredCents: coveredCents,
+      ...(debit.bonusDebitedCents ? { promoFundedCents: { increment: debit.bonusDebitedCents } } : {}) } });
   } else wallet = await tx.wallet.findUnique({ where: { userId: existing.userId } });
   return { alreadyCharged, updatedWallet: wallet,
     newBalanceCents: Number(wallet?.balanceCents || 0) + Number(wallet?.bonusBalanceCents || 0),

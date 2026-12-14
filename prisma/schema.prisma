@@ -141,6 +141,7 @@ model Dispense {
   totalCents         Int
   membershipCoveredLiters Float @default(0)
   membershipCoveredCents Int @default(0)
+  promoFundedCents   Int            @default(0)
   currency           String
   status             DispenseStatus @default(COMPLETED)
   machineId          String?
@@ -360,4 +361,74 @@ model MaintenanceRecord {
   createdAt     DateTime @default(now())
 
   @@index([machineId, kind, performedAt])
+}
+
+// Regla de reparto por máquina (cortes del socio).
+//   TIERED_MONTHLY: cortes diarios a percent% + IVA; al cierre del mes se aplica el % del rango de garrafones
+//                   alcanzado (tiers) sobre todas las ventas del mes y se paga la diferencia (contrato de comodato).
+//   PERCENT_PLUS_IVA: percent% + IVA fijo.
+//   EVA_FEE: Agua/24 retiene feePerGarrafonCents por garrafón (+ renta mensual) y el resto es del dueño.
+model PartnerSettlementRule {
+  machineId              String   @id
+  type                   String   @default("TIERED_MONTHLY")
+  percent                Float    @default(20)
+  ivaPercent             Float    @default(16)
+  tiers                  Json?
+  payDays                Int      @default(2)
+  monthlyDiffDays        Int      @default(5)
+  excludePromotionFunded Boolean  @default(true)
+  feePerGarrafonCents    Int?
+  monthlyRentCents       Int?
+  startDay               String
+  active                 Boolean  @default(true)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+}
+
+// Cortes del socio. kind: DAILY (día calendario CDMX), MONTHLY_DIFF (diferencia por escala), REIMBURSEMENT (agua y luz).
+// Para MONTHLY_DIFF y REIMBURSEMENT, day = último día del mes y month = YYYY-MM.
+model PartnerSettlement {
+  id                 String    @id @default(cuid())
+  kind               String    @default("DAILY")
+  machineId          String
+  partnerId          String?
+  day                String
+  month              String?
+  dispenses          Int       @default(0)
+  liters             Float     @default(0)
+  countedLiters      Float     @default(0)
+  grossSalesCents    Int       @default(0)
+  promoExcludedCents Int       @default(0)
+  salesCents         Int       @default(0)
+  shareCents         Int       @default(0)
+  ivaCents           Int       @default(0)
+  payableCents       Int       @default(0)
+  rule               Json?
+  detail             Json?
+  dueDay             String
+  status             String    @default("PENDING")
+  paidAt             DateTime?
+  paidById           String?
+  reference          String?
+  receipt            Json?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@unique([machineId, day, kind])
+  @@index([partnerId, day])
+  @@index([status, dueDay])
+}
+
+// Resumen mensual del socio (uno por socio y mes YYYY-MM). reimbursements: agua y luz capturados por el admin.
+model PartnerMonthlySummary {
+  id             String    @id @default(cuid())
+  partnerId      String
+  month          String
+  totals         Json?
+  reimbursements Json?
+  emailedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([partnerId, month])
 }
