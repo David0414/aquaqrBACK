@@ -76,6 +76,8 @@ app.use('/webhooks', express.raw({ type: 'application/json' }), webhookRouter);
 // 2) Resto con JSON
 // Mantenimiento: acepta fotos y reportes (cuerpos más grandes)
 app.use('/api/maintenance', express.json({ limit: '12mb' }), require('./routes/maintenance'));
+// Cortes del socio: acepta el comprobante de transferencia (foto o PDF)
+app.use('/api/settlements', express.json({ limit: '12mb' }), require('./routes/settlements'));
 
 app.use(express.json());
 app.use('/stickers', express.static(path.join(__dirname, '..', 'stickers')));
@@ -121,3 +123,6 @@ app.listen(port, () => {
 
 // Alertas escalonadas de sanitización
 require('./utils/maintenanceAlerts').startMaintenanceAlerts();
+
+// Cortes diarios del socio y resumen mensual
+require('./utils/settlementJobs').startSettlementJobs();
