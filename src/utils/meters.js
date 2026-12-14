@@ -29,8 +29,8 @@ function readingCalc(previousReading, reading, rateCents) {
   const toNumber = (value) => (value === null || value === undefined || String(value).trim() === '' ? NaN : Number(value));
   const prev = toNumber(previousReading), next = toNumber(reading), rate = Math.round(toNumber(rateCents));
   if (!Number.isFinite(next) || next < 0) throw fail('Escribe la lectura del medidor');
-  if (!Number.isFinite(prev)) throw fail('Captura primero la lectura inicial del medidor en la regla de la máquina');
-  if (!Number.isFinite(rate) || rate < 0) throw fail('Captura primero la tarifa del medidor en la regla de la máquina');
+  if (!Number.isFinite(prev)) throw fail('Registra primero la lectura inicial del medidor (con foto)');
+  if (!Number.isFinite(rate) || rate < 0) throw fail('Falta configurar tarifa de este medidor en la regla de la máquina; no se generó corte');
   if (next < prev) throw fail(`La lectura nueva (${next}) no puede ser menor que la anterior (${prev})`);
   const consumption = Math.round((next - prev) * 1000) / 1000;
   return { previousReading: prev, reading: next, consumption, rateCents: rate, amountCents: Math.round(consumption * rate) };
@@ -40,7 +40,7 @@ function readingCalc(previousReading, reading, rateCents) {
 function reimbursementItems(readings, stored = []) {
   const items = [];
   for (const meter of [METERS.WATER, METERS.POWER]) {
-    const rows = readings.filter((item) => item.meter === meter);
+    const rows = readings.filter((item) => item.meter === meter && !item.isInitial);
     if (!rows.length) continue;
     const quantity = Math.round(rows.reduce((sum, item) => sum + Number(item.consumption || 0), 0) * 1000) / 1000;
     items.push({ concept: CONCEPTS[meter], quantity, unit: rows[0].unit, amountCents: rows.reduce((sum, item) => sum + Number(item.amountCents || 0), 0),
@@ -59,7 +59,7 @@ function validPhoto(photo) {
 }
 
 const READING_FIELDS = { id: true, machineId: true, meter: true, reading: true, previousReading: true, consumption: true, unit: true,
-  rateCents: true, amountCents: true, month: true, readAt: true, createdAt: true };
+  rateCents: true, amountCents: true, month: true, isInitial: true, readAt: true, createdAt: true };
 
 async function lastReading(machineId, meter, client = prisma) {
   return client.meterReading.findFirst({ where: { machineId, meter }, orderBy: [{ readAt: 'desc' }, { createdAt: 'desc' }], select: READING_FIELDS });
@@ -99,6 +99,24 @@ async function recordReading({ machineId, meter, reading, photo, month, userId }
   return saved;
 }
 
+// Lectura inicial (instalación) con foto. Se puede reemplazar mientras no haya lecturas posteriores de ese medidor.
+async function recordInitialReading({ machineId, meter, reading, photo, month, userId }, client = prisma) {
+  if (!Object.values(METERS).includes(meter)) throw fail('Elige el medidor de luz o de agua');
+  if (!isMonth(month)) throw fail('Indica el mes');
+  const value = reading === null || reading === undefined || String(reading).trim() === '' ? NaN : Number(reading);
+  if (!Number.isFinite(value) || value < 0) throw fail('Escribe la lectura inicial del medidor');
+  const image = validPhoto(photo);
+  const rule = await client.partnerSettlementRule.findUnique({ where: { machineId } });
+  if (!rule) throw fail('Esta máquina no tiene regla de reparto; configúrala primero');
+  const later = await client.meterReading.findFirst({ where: { machineId, meter, isInitial: false }, select: { id: true } });
+  if (later) throw fail('Este medidor ya tiene lecturas registradas; la lectura inicial ya no se puede cambiar', 409);
+  await client.meterReading.deleteMany({ where: { machineId, meter, isInitial: true } });
+  return client.meterReading.create({ data: {
+    machineId, meter, reading: value, previousReading: value, consumption: 0, unit: meterUnit(meter, rule), rateCents: meterRate(meter, rule) || 0,
+    amountCents: 0, month, photo: image, isInitial: true, createdById: userId || null,
+  }, select: READING_FIELDS });
+}
+
 // Solo se puede borrar la última lectura de cada medidor (para corregir un error de captura).
 async function deleteReading(id, client = prisma) {
   const item = await client.meterReading.findUnique({ where: { id: String(id || '') } });
@@ -106,6 +124,7 @@ async function deleteReading(id, client = prisma) {
   const last = await lastReading(item.machineId, item.meter, client);
   if (last?.id !== item.id) throw fail('Solo se puede borrar la última lectura de cada medidor', 409);
   await client.meterReading.delete({ where: { id: item.id } });
+  if (item.isInitial) { const { photo: _p, ...rest } = item; return rest; }
   try { await syncMonthReimbursement(item.machineId, item.month, client); }
   catch (error) {
     await client.meterReading.create({ data: item }).catch(() => {});
@@ -116,4 +135,4 @@ async function deleteReading(id, client = prisma) {
 }
 
 module.exports = { METERS, WATER_UNITS, CONCEPTS, READING_FIELDS, meterUnit, meterRate, initialReading, readingCalc, reimbursementItems,
-  lastReading, previewReading, recordReading, deleteReading, syncMonthReimbursement };
+  lastReading, previewReading, recordReading, recordInitialReading, deleteReading, syncMonthReimbursement };

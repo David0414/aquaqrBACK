@@ -280,7 +280,7 @@ async function monthlySummary(partnerId, month, client = prisma) {
     where: { machineId: { in: [...new Set([...machineIds, ...partnerMachines.map((item) => item.id)])] }, month },
     orderBy: [{ meter: 'asc' }, { readAt: 'asc' }],
     select: { id: true, machineId: true, meter: true, reading: true, previousReading: true, consumption: true, unit: true,
-      rateCents: true, amountCents: true, month: true, readAt: true },
+      rateCents: true, amountCents: true, month: true, isInitial: true, readAt: true },
   }).catch(() => []) : [];
   const reimbursements = Array.isArray(stored?.reimbursements) ? stored.reimbursements : [];
   const result = buildSummary(settlements, ruleMap, reimbursements);

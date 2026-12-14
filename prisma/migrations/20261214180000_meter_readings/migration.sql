@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS "MeterReading" (
   "amountCents" INTEGER NOT NULL,
   "month" TEXT NOT NULL,
   "photo" JSONB,
+  "isInitial" BOOLEAN NOT NULL DEFAULT false,
   "readAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "createdById" TEXT,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -24,3 +25,4 @@ CREATE TABLE IF NOT EXISTS "MeterReading" (
 );
 CREATE INDEX IF NOT EXISTS "MeterReading_machineId_meter_readAt_idx" ON "MeterReading"("machineId", "meter", "readAt");
 CREATE INDEX IF NOT EXISTS "MeterReading_machineId_month_idx" ON "MeterReading"("machineId", "month");
+ALTER TABLE "MeterReading" ADD COLUMN IF NOT EXISTS "isInitial" BOOLEAN NOT NULL DEFAULT false;

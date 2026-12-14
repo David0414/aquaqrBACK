@@ -237,6 +237,17 @@ router.post('/meters/:machineId/readings', requireAdministrator, async (req, res
   } catch (error) { return send(res, error, 'meter reading'); }
 });
 
+// Lectura inicial del medidor con foto de evidencia (solo admin).
+router.post('/meters/:machineId/initial', requireAdministrator, async (req, res) => {
+  try {
+    const machine = await machineForMeters(req.params.machineId, req.management);
+    const { meter, reading, photo, month } = req.body || {};
+    const saved = await meters.recordInitialReading({ machineId: machine.id, meter: String(meter || ''), reading, photo,
+      month: isMonth(month) ? month : mxDay().slice(0, 7), userId: req.management.userId });
+    return res.json({ reading: saved });
+  } catch (error) { return send(res, error, 'meter initial'); }
+});
+
 // Foto de una lectura (admin o el socio de la máquina).
 router.get('/meters/readings/:id/photo', requireManagement, async (req, res) => {
   try {

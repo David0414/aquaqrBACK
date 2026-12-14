@@ -16,6 +16,7 @@ test('valida lectura menor, faltante, tarifa e inicial', () => {
   assert.throws(() => M.readingCalc(350, 340, 290), /no puede ser menor/);
   assert.throws(() => M.readingCalc(300, '', 290), /Escribe la lectura/);
   assert.throws(() => M.readingCalc(null, 320, 290), /lectura inicial/);
+  assert.throws(() => M.readingCalc(300, 320, null), /Falta configurar tarifa/);
   assert.throws(() => M.readingCalc(300, 320, null), /tarifa/);
   assert.equal(M.readingCalc(300, 300, 290).amountCents, 0);
 });
@@ -44,4 +45,12 @@ test('reembolso del mes: suma por medidor y conserva partidas manuales de otros 
 test('sin lecturas conserva lo capturado a mano (compatibilidad)', () => {
   const items = M.reimbursementItems([], [{ concept: 'Agua', quantity: 6200, unit: 'L', amountCents: 21500 }]);
   assert.deepEqual(items.map((item) => [item.concept, item.amountCents]), [['Agua', 21500]]);
+});
+
+test('la lectura inicial no suma al reembolso', () => {
+  const items = M.reimbursementItems([
+    { id: 'i', meter: 'POWER', consumption: 0, unit: 'kWh', amountCents: 0, isInitial: true },
+    { id: 'a', meter: 'POWER', consumption: 50, unit: 'kWh', amountCents: 14500 },
+  ]);
+  assert.deepEqual(items.map((item) => [item.concept, item.quantity, item.readingIds]), [['Luz', 50, ['a']]]);
 });

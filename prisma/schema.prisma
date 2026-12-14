@@ -453,6 +453,8 @@ model MeterReading {
   amountCents     Int
   month           String
   photo           Json?
+  // Lectura inicial al instalar (con foto de evidencia): no genera monto, sirve de punto de partida.
+  isInitial       Boolean  @default(false)
   readAt          DateTime @default(now())
   createdById     String?
   createdAt       DateTime @default(now())
