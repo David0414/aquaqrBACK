@@ -8,6 +8,7 @@ const {
   saveReimbursements, previousMonth,
 } = require('../utils/settlements');
 const { sendMonthlySummaries } = require('../utils/settlementJobs');
+const meters = require('../utils/meters');
 
 const router = express.Router();
 const RECEIPT_MAX_CHARS = 11 * 1024 * 1024;
@@ -171,10 +172,89 @@ router.put('/rules/:machineId', requireAdministrator, async (req, res) => {
     if (rule.type === RULE_TYPES.TIERED_MONTHLY && (!rule.tiers.length || rule.tiers.some((tier) => !(tier.pct > 0 && tier.pct <= 100)))) throw fail('Revisa los porcentajes de la escala');
     if (rule.type === RULE_TYPES.EVA_FEE && !(rule.feePerGarrafonCents >= 0)) throw fail('Indica la cuota por garrafón');
     const startDay = isDay(body.startDay) ? body.startDay : mxDay();
-    const data = { ...rule, tiers: rule.tiers || undefined, startDay, active: body.active !== false };
+    const optionalNumber = (value, label) => {
+      if (value === undefined) return undefined;
+      if (value === null || value === '') return null;
+      const parsed = Number(value);
+      if (!Number.isFinite(parsed) || parsed < 0) throw fail(`Revisa ${label}`);
+      return parsed;
+    };
+    const centsOf = (value, label) => { const parsed = optionalNumber(value, label); return parsed == null ? parsed : Math.round(parsed); };
+    const meterData = {
+      kwhRateCents: centsOf(body.kwhRateCents, 'la tarifa de luz'), waterRateCents: centsOf(body.waterRateCents, 'la tarifa de agua'),
+      initialKwh: optionalNumber(body.initialKwh, 'la lectura inicial de luz'), initialWater: optionalNumber(body.initialWater, 'la lectura inicial de agua'),
+      waterUnit: body.waterUnit === undefined ? undefined : (meters.WATER_UNITS[body.waterUnit] ? body.waterUnit : 'M3'),
+    };
+    Object.keys(meterData).forEach((key) => meterData[key] === undefined && delete meterData[key]);
+    const data = { ...rule, ...meterData, tiers: rule.tiers || undefined, startDay, active: body.active !== false };
     const saved = await prisma.partnerSettlementRule.upsert({ where: { machineId }, update: data, create: { machineId, ...data } });
     return res.json({ rule: saved });
   } catch (error) { return send(res, error, 'save rule'); }
+});
+
+// ---- Lecturas de medidor (agua y luz) ----
+async function machineForMeters(machineIdParam, management) {
+  const machineId = normalizeMachineId(machineIdParam);
+  const machine = machineId ? await prisma.machine.findUnique({ where: { id: machineId },
+    select: { id: true, name: true, partnerId: true, partner: { select: { id: true, name: true, email: true } } } }) : null;
+  if (!machine || (management.role !== 'ADMIN' && machine.partnerId !== management.userId)) throw fail('Máquina no encontrada', 404);
+  return machine;
+}
+
+// Estado de medidores de una máquina: tarifas, última lectura de cada uno y lecturas del mes.
+router.get('/meters/:machineId', requireManagement, async (req, res) => {
+  try {
+    const machine = await machineForMeters(req.params.machineId, req.management);
+    const month = isMonth(req.query.month) ? req.query.month : mxDay().slice(0, 7);
+    const [rule, lastPower, lastWater, readings] = await Promise.all([
+      prisma.partnerSettlementRule.findUnique({ where: { machineId: machine.id } }),
+      meters.lastReading(machine.id, meters.METERS.POWER), meters.lastReading(machine.id, meters.METERS.WATER),
+      prisma.meterReading.findMany({ where: { machineId: machine.id, month }, orderBy: [{ meter: 'asc' }, { readAt: 'asc' }], select: meters.READING_FIELDS }),
+    ]);
+    const meterInfo = (meter, last) => ({ meter, concept: meters.CONCEPTS[meter], unit: meters.meterUnit(meter, rule), rateCents: meters.meterRate(meter, rule),
+      initialReading: meters.initialReading(meter, rule), lastReading: last || null, lastId: last?.id || null });
+    res.set('Cache-Control', 'no-store');
+    return res.json({ machine, month, hasRule: Boolean(rule), meters: [meterInfo(meters.METERS.POWER, lastPower), meterInfo(meters.METERS.WATER, lastWater)], readings });
+  } catch (error) { return send(res, error, 'meters'); }
+});
+
+// Calcula el consumo y el monto antes de guardar (solo admin).
+router.post('/meters/:machineId/preview', requireAdministrator, async (req, res) => {
+  try {
+    const machine = await machineForMeters(req.params.machineId, req.management);
+    const calc = await meters.previewReading(machine.id, String(req.body?.meter || ''), req.body?.reading);
+    return res.json({ ...calc, partner: machine.partner });
+  } catch (error) { return send(res, error, 'meter preview'); }
+});
+
+// Registra una lectura con foto y actualiza el reembolso del mes (solo admin).
+router.post('/meters/:machineId/readings', requireAdministrator, async (req, res) => {
+  try {
+    const machine = await machineForMeters(req.params.machineId, req.management);
+    const { meter, reading, photo, month } = req.body || {};
+    const saved = await meters.recordReading({ machineId: machine.id, meter: String(meter || ''), reading, photo, month, userId: req.management.userId });
+    return res.json({ reading: saved });
+  } catch (error) { return send(res, error, 'meter reading'); }
+});
+
+// Foto de una lectura (admin o el socio de la máquina).
+router.get('/meters/readings/:id/photo', requireManagement, async (req, res) => {
+  try {
+    const item = await prisma.meterReading.findUnique({ where: { id: String(req.params.id || '') }, select: { machineId: true, photo: true } });
+    if (!item) throw fail('Lectura no encontrada', 404);
+    await machineForMeters(item.machineId, req.management);
+    if (!item.photo?.dataUrl) throw fail('Esta lectura no tiene foto', 404);
+    res.set('Cache-Control', 'no-store');
+    return res.json({ photo: item.photo });
+  } catch (error) { return send(res, error, 'meter photo'); }
+});
+
+// Borra la última lectura de un medidor para corregir un error (solo admin).
+router.delete('/meters/readings/:id', requireAdministrator, async (req, res) => {
+  try {
+    const removed = await meters.deleteReading(req.params.id);
+    return res.json({ removed });
+  } catch (error) { return send(res, error, 'delete meter reading'); }
 });
 
 // Genera ya los cortes faltantes (además del proceso automático).

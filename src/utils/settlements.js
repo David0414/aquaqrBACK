@@ -274,11 +274,19 @@ async function monthlySummary(partnerId, month, client = prisma) {
     client.partnerMonthlySummary.findUnique({ where: { partnerId_month: { partnerId, month } } }).catch(() => null),
   ]);
   const ruleMap = Object.fromEntries(rules.map((rule) => [rule.machineId, normalizeRule(rule)]));
+  // Lecturas de medidor del mes (sin foto) de las máquinas del socio, para el reembolso de agua y luz.
+  const partnerMachines = await client.machine.findMany({ where: { partnerId }, select: { id: true, name: true } }).catch(() => []);
+  const meterReadings = client.meterReading ? await client.meterReading.findMany({
+    where: { machineId: { in: [...new Set([...machineIds, ...partnerMachines.map((item) => item.id)])] }, month },
+    orderBy: [{ meter: 'asc' }, { readAt: 'asc' }],
+    select: { id: true, machineId: true, meter: true, reading: true, previousReading: true, consumption: true, unit: true,
+      rateCents: true, amountCents: true, month: true, readAt: true },
+  }).catch(() => []) : [];
   const reimbursements = Array.isArray(stored?.reimbursements) ? stored.reimbursements : [];
   const result = buildSummary(settlements, ruleMap, reimbursements);
   const machineMap = Object.fromEntries(machines.map((machine) => [machine.id, machine]));
   result.machines = result.machines.map((line) => ({ ...line, machine: machineMap[line.machineId] || { id: line.machineId } }));
-  return { partner, month, settlements, reimbursements, emailedAt: stored?.emailedAt || null, ...result };
+  return { partner, month, settlements, reimbursements, meterReadings, partnerMachines, emailedAt: stored?.emailedAt || null, ...result };
 }
 
 // Guarda el reembolso de agua y luz del mes y crea/actualiza su corte pendiente (vence con la diferencia mensual).
@@ -288,6 +296,7 @@ function normalizeReimbursements(items) {
     quantity: item?.quantity === '' || item?.quantity == null ? null : Number(item.quantity),
     unit: String(item?.unit || '').trim().slice(0, 10) || null,
     amountCents: Math.max(0, Math.round(Number(item?.amountCents) || 0)),
+    ...(item?.source === 'METER' ? { source: 'METER', readingIds: (Array.isArray(item.readingIds) ? item.readingIds : []).map(String).slice(0, 40) } : {}),
   })).filter((item) => item.amountCents > 0 || item.quantity);
 }
 
