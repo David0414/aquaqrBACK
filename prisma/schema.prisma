@@ -379,6 +379,12 @@ model PartnerSettlementRule {
   excludePromotionFunded Boolean  @default(true)
   feePerGarrafonCents    Int?
   monthlyRentCents       Int?
+  // Reembolso de agua y luz por lecturas de medidor: tarifas (centavos por unidad) y lecturas iniciales al instalar.
+  kwhRateCents           Int?
+  waterRateCents         Int?
+  waterUnit              String   @default("M3")
+  initialKwh             Float?
+  initialWater           Float?
   startDay               String
   active                 Boolean  @default(true)
   createdAt              DateTime @default(now())
@@ -431,4 +437,28 @@ model PartnerMonthlySummary {
   updatedAt      DateTime  @updatedAt
 
   @@unique([partnerId, month])
+}
+
+// Lectura de un medidor (luz en kWh, agua en m³ o litros) con su foto. consumption = reading - previousReading.
+// month = mes (YYYY-MM) al que se carga el reembolso.
+model MeterReading {
+  id              String   @id @default(cuid())
+  machineId       String
+  meter           String
+  reading         Float
+  previousReading Float
+  consumption     Float
+  unit            String
+  rateCents       Int
+  amountCents     Int
+  month           String
+  photo           Json?
+  // Lectura inicial al instalar (con foto de evidencia): no genera monto, sirve de punto de partida.
+  isInitial       Boolean  @default(false)
+  readAt          DateTime @default(now())
+  createdById     String?
+  createdAt       DateTime @default(now())
+
+  @@index([machineId, meter, readAt])
+  @@index([machineId, month])
 }
