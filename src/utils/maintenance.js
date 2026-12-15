@@ -5,7 +5,7 @@ const { prisma } = require('../db');
 const { buildTechnicalReview } = require('./technicalReview');
 
 const DAY_MS = 86400000;
-const KINDS = { SANITIZATION: 'SANITIZATION', TECHNICAL: 'TECHNICAL', LAB: 'LAB' };
+const KINDS = { SANITIZATION: 'SANITIZATION', TECHNICAL: 'TECHNICAL', LAB: 'LAB', EVENT: 'EVENT' };
 const LAB_RESULTS = ['APTO', 'NO_APTO'];
 // Días de atraso a partir de los cuales escala la alerta de sanitización.
 const LEVELS = { OK: 0, DUE: 1, LATE: 2, CRITICAL: 3 };
@@ -102,7 +102,7 @@ function buildLab(body) {
     performedAt,
     labResult: result,
     labReport: report,
-    data: { laboratory: cleanText(body?.laboratory, 120), parameters: cleanText(body?.parameters, 300) },
+    data: { laboratory: cleanText(body?.laboratory, 120), parameters: cleanText(body?.parameters, 300), actionTaken: cleanText(body?.actionTaken, 500) },
     notes: cleanText(body?.notes, 500),
   };
 }

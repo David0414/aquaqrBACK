@@ -9,6 +9,14 @@ function buildMachineSettings(body, existing, principal) {
       data[field] = String(body[field] || '').trim().slice(0, 300) || null;
     }
   }
+  if (body.serialNumber !== undefined) {
+    if (typeof body.serialNumber !== 'string' && body.serialNumber !== null) throw error('Número de serie inválido');
+    const serial = String(body.serialNumber || '').trim().slice(0, 60) || null;
+    if (principal.role !== 'ADMIN' && serial !== (existing?.serialNumber || null)) {
+      throw error('Solo el administrador puede cambiar el número de serie', 403);
+    }
+    if (principal.role === 'ADMIN') data.serialNumber = serial;
+  }
   if (body.hardwareId !== undefined) {
     const hardwareId = body.hardwareId ? normalizeHardwareId(body.hardwareId) : null;
     if (body.hardwareId && !hardwareId) throw error('El hardware debe tener uno o dos dígitos hexadecimales');

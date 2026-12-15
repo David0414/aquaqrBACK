@@ -207,6 +207,7 @@ model Machine {
   name                  String?
   location              String?
   address               String?
+  serialNumber          String?
   hardwareId            String?
   calibrationPulsesPerLiter Int?
   partnerId             String?
