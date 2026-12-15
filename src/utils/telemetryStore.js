@@ -1,3 +1,5 @@
+const { recordFrame } = require('./dispenseMeter');
+
 const telemetryByHardwareId = new Map();
 
 function normalizeHardwareId(value) {
@@ -68,6 +70,7 @@ function ingestTelemetry(payload = {}) {
   };
 
   telemetryByHardwareId.set(parsed.hardwareId, nextTelemetry);
+  recordFrame(parsed.hardwareId, parsed.flowmeterPulses, Date.now());
   return nextTelemetry;
 }
 

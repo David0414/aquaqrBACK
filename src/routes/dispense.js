@@ -11,6 +11,7 @@ const { sendUserNotification } = require('../utils/notifications');
 const { requireMachineCoins } = require('../utils/machineCoins');
 const { membershipCoverage } = require('../utils/memberships');
 const { chargeDispenseTx } = require('../utils/dispenseCharge');
+const dispenseMeter = require('../utils/dispenseMeter');
 
 /* ----------------------------------------------------------------------------- */
 /* Config desde .env                                                             */
@@ -503,6 +504,7 @@ async function completeStartedDispense(existing, source = 'api') {
     };
   });
 
+  dispenseMeter.endDispense(existing.id);
   await releaseMachineLock(existing.machineId, existing.userId);
 
   if (!result.alreadyCompleted) {
@@ -518,9 +520,131 @@ async function completeStartedDispense(existing, source = 'api') {
   return { completed: true, ...result };
 }
 
-async function cancelStartedDispense(existing, source = 'api') {
+// Cobra solo lo despachado cuando se cancela a la mitad (medido con el contador de pulsos).
+// El despacho queda COMPLETED con los litros y montos reales, para que cortes, panel del socio
+// y estadísticas cuenten solo lo que salió. Una sola transacción e idempotente: solo procede si
+// el despacho sigue en STARTED.
+async function chargePartialDispense(existing, measurement, source) {
+  const scaled = dispenseMeter.scaleDispense(existing, measurement.dispensedLiters);
+  const requestedLiters = Number(existing.liters);
+  const result = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.dispense.updateMany({
+      where: { id: existing.id, userId: existing.userId, status: 'STARTED' },
+      data: {
+        status: 'COMPLETED',
+        liters: scaled.liters,
+        totalCents: scaled.totalCents,
+        membershipCoveredCents: scaled.membershipCoveredCents,
+        membershipCoveredLiters: scaled.membershipCoveredLiters,
+        promoFundedCents: scaled.promoFundedCents,
+      },
+    });
+    if (claimed.count !== 1) {
+      const current = await tx.dispense.findUnique({ where: { id: existing.id } });
+      return {
+        canceled: false,
+        alreadyCanceled: current?.status === 'CANCELED',
+        alreadyCompleted: current?.status === 'COMPLETED',
+        status: current?.status,
+      };
+    }
+
+    let refundedCents = 0;
+    let chargedCents = 0;
+    let wallet = null;
+    const postedDebit = await tx.ledgerEntry.findUnique({ where: { externalId: `DISPENSE:${existing.id}` } });
+    const traceText = `se despacharon ${scaled.liters} de ${requestedLiters} L (${measurement.pulses} pulsos, ${measurement.source}, ${source})`;
+
+    if (postedDebit?.type === 'DEBIT' && postedDebit.status === 'POSTED') {
+      // Cobro hecho al iniciar (flujo anterior): se devuelve la parte no despachada.
+      chargedCents = Math.round(postedDebit.amountCents * scaled.fraction);
+      const refund = postedDebit.amountCents - chargedCents;
+      const partialExternalId = `DISPENSE_PARTIAL:${existing.id}`;
+      const existingRefund = await tx.ledgerEntry.findUnique({ where: { externalId: partialExternalId } });
+      if (refund > 0 && !existingRefund) {
+        wallet = await tx.wallet.update({
+          where: { userId: existing.userId },
+          data: { balanceCents: { increment: refund } },
+        });
+        await tx.ledgerEntry.create({
+          data: {
+            userId: existing.userId,
+            type: 'CREDIT',
+            amountCents: refund,
+            currency: existing.currency,
+            description: `Devolución parcial: ${traceText}`,
+            source: partialExternalId,
+            externalId: partialExternalId,
+            status: 'POSTED',
+          },
+        });
+        refundedCents = refund;
+      }
+    } else {
+      // Flujo actual: el saldo se descuenta al terminar, así que se cobra solo lo despachado.
+      const updated = await tx.dispense.findUnique({ where: { id: existing.id } });
+      const charge = await chargeDispenseTx(tx, updated, debitWalletBalanceTx);
+      chargedCents = charge.chargedCents;
+      wallet = charge.updatedWallet;
+      if (charge.ledgerId) {
+        await tx.ledgerEntry.update({
+          where: { id: charge.ledgerId },
+          data: { description: `Dispensado parcial (cancelado): ${traceText}` },
+        });
+      }
+    }
+
+    if (!wallet) wallet = await tx.wallet.findUnique({ where: { userId: existing.userId } });
+    return {
+      canceled: true,
+      partial: true,
+      status: 'COMPLETED',
+      txId: existing.id,
+      requestedLiters,
+      dispensedLiters: scaled.liters,
+      originalTotalCents: Number(existing.totalCents || 0),
+      totalCents: scaled.totalCents,
+      chargedCents,
+      refundedCents,
+      notChargedCents: Math.max(0, Number(existing.totalCents || 0) - scaled.totalCents),
+      membershipCoveredLiters: scaled.membershipCoveredLiters,
+      balanceCents: totalAvailableBalanceCents(wallet),
+    };
+  });
+
+  if (result.canceled) {
+    console.log(`[Dispense] Cobro parcial (${source}) ${existing.id}: ${result.dispensedLiters}/${requestedLiters} L, cobrado ${result.chargedCents}, devuelto ${result.refundedCents}, pulsos ${measurement.pulses}`);
+    sendUserNotification(existing.userId, {
+      type: 'dispense',
+      amountCents: result.chargedCents,
+      liters: result.dispensedLiters,
+    }).catch((errNotif) => console.error('[Dispense] Error enviando notificacion (parcial)', errNotif));
+  }
+  return result;
+}
+
+async function cancelStartedDispense(existing, source = 'api', measurement = null) {
   if (!existing) {
     return { canceled: false, reason: 'missing-dispense' };
+  }
+
+  if (existing.status === 'STARTED') {
+    const canCharge = measurement?.measured && measurement.dispensedLiters >= dispenseMeter.MIN_PARTIAL_LITERS;
+    if (canCharge) {
+      try {
+        const partial = await chargePartialDispense(existing, measurement, source);
+        dispenseMeter.endDispense(existing.id);
+        return partial;
+      } catch (error) {
+        if (error.code !== 'INSUFFICIENT_FUNDS' && error.statusCode !== 409) throw error;
+        // Si el saldo ya no alcanza, se cancela como antes (sin cobro) para no dejar el despacho atorado.
+        console.error(`[Dispense] Cobro parcial no aplicado (${error.code || error.message}) ${existing.id}; se cancela sin cobro`);
+      }
+    } else if (measurement && !measurement.measured) {
+      console.log(`[Dispense] Cancelación sin medición (${measurement.reason}) ${existing.id}: devolución total`);
+    } else if (measurement?.measured) {
+      console.log(`[Dispense] Cancelación sin despacho (${measurement.dispensedLiters} L) ${existing.id}: devolución total`);
+    }
   }
 
   if (existing.status === 'CANCELED') {
@@ -603,7 +727,8 @@ async function cancelStartedDispense(existing, source = 'api') {
       balanceCents = totalAvailableBalanceCents(wallet);
     }
 
-    console.log(`[Dispense] Dispensado cancelado (${source}): ${existing.id}`);
+    dispenseMeter.endDispense(existing.id);
+    console.log(`[Dispense] Dispensado cancelado (${source}): ${existing.id}${measurement && !measurement.measured ? ` [sin medición: ${measurement.reason}]` : ''}`);
     return {
       canceled: true,
       status: 'CANCELED',
@@ -894,6 +1019,7 @@ function parseMonitorTelemetry(line) {
     fillValveOn: normalizeHardwareId(bytes[6]) !== '00',
     rinseValveOn: normalizeHardwareId(bytes[7]) !== '00',
     pumpOn: pumpStateByte !== '00',
+    flowmeterPulses: ((Number.parseInt(bytes[10], 16) || 0) << 8) | (Number.parseInt(bytes[11], 16) || 0),
     rawFrame: bytes.join('-'),
   };
 }
@@ -946,6 +1072,7 @@ function handleMonitorLine(line) {
   }
 
   resolveMonitorWaiters(monitorState.latestFrame);
+  if (parsed) dispenseMeter.recordFrame(parsed.machineHardwareId, parsed.flowmeterPulses, monitorState.latestFrame.receivedAt);
 
   maybeCompleteDispenseFromTelemetry(parsed).catch((error) => {
     console.error('[Dispense] Error en cierre automatico por telemetria', error);
@@ -1226,6 +1353,8 @@ router.post('/', requireAuth, async (req, res) => {
     // Inicia el llenado en el equipo, pero no descuenta saldo todavia.
     // El cobro se confirma cuando la telemetria reporta proceso finalizado.
     const safePulsesPerLiter = sanitizePulsesPerLiter(pulsesPerLiter);
+    // Lectura del contador de pulsos antes de arrancar: sirve para medir lo despachado si se cancela.
+    const startReading = dispenseMeter.latestReading(commandHardwareId);
     const commandOut = await enqueueControlCommand(buildControlCommandLine(
       DEMO_ACTION_TO_COMMAND.inicio_dispensado,
       safePulsesPerLiter,
@@ -1244,6 +1373,13 @@ router.post('/', requireAuth, async (req, res) => {
         machineId: pricing.machine?.id || safeMachineId,
         machineLocation: location || null,
       },
+    });
+
+    dispenseMeter.beginDispense(dispense.id, {
+      hardwareId: commandHardwareId,
+      requestedLiters: ltrs,
+      pulsesPerLiter: safePulsesPerLiter,
+      startReading,
     });
 
     await acquireMachineLock(safeMachineId, userId, {
@@ -1618,6 +1754,8 @@ router.post('/active/cancel', requireAuth, async (req, res) => {
       activeCancelRequestsInFlight.set(requestKey, (async () => {
         const safePulsesPerLiter = updatePulsesPerLiterForHardware(req.body?.pulsesPerLiter, lock.hardwareId);
         if (lock.txId) cancelInFlight.add(lock.txId);
+        // Se mide lo despachado ANTES de reiniciar la máquina (el reinicio puede borrar el contador).
+        const measurement = lock.txId ? dispenseMeter.measureDispense(lock.txId) : null;
 
         let cancelResult = null;
         try {
@@ -1630,7 +1768,7 @@ router.post('/active/cancel', requireAuth, async (req, res) => {
             const dispense = await prisma.dispense.findFirst({
               where: { id: lock.txId, userId },
             });
-            cancelResult = await cancelStartedDispense(dispense, 'user-cancel');
+            cancelResult = await cancelStartedDispense(dispense, 'user-cancel', measurement);
           }
 
           await releaseMachineLock(lock.machineId, userId);
@@ -1647,6 +1785,14 @@ router.post('/active/cancel', requireAuth, async (req, res) => {
           status: cancelResult?.status,
           refundedCents: cancelResult?.refundedCents || 0,
           balanceCents: cancelResult?.balanceCents,
+          partial: cancelResult?.partial === true,
+          ...(cancelResult?.partial ? {
+            dispensedLiters: cancelResult.dispensedLiters,
+            requestedLiters: cancelResult.requestedLiters,
+            chargedCents: cancelResult.chargedCents,
+            notChargedCents: cancelResult.notChargedCents,
+          } : {}),
+          measured: measurement ? measurement.measured === true : false,
         };
       })());
     }
