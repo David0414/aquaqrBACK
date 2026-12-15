@@ -9,6 +9,8 @@
 //     a más tardar `monthlyDiffDays` días naturales después del cierre.
 //   - excludePromotionFunded: no cuentan los garrafones regalados (bienvenida/beneficios EVA)
 //     ni la parte pagada con saldo de promoción (Dispense.promoFundedCents).
+//   - Cortesías (src/utils/courtesies.js): los despachos de cortesía no son venta. Las que da el socio se le
+//     descuentan en el resumen del mes (litros × courtesyCostPerLiterCents + abonos de saldo).
 const { prisma } = require('../db');
 
 const TZ_OFFSET = '-06:00';
@@ -79,6 +81,8 @@ function normalizeRule(rule) {
     excludePromotionFunded: rule?.excludePromotionFunded !== false,
     feePerGarrafonCents: rule?.feePerGarrafonCents == null ? null : Math.round(Number(rule.feePerGarrafonCents)),
     monthlyRentCents: rule?.monthlyRentCents == null ? null : Math.round(Number(rule.monthlyRentCents)),
+    courtesyCostPerLiterCents: rule?.courtesyCostPerLiterCents == null || rule.courtesyCostPerLiterCents === ''
+      ? null : Math.max(0, Math.round(Number(rule.courtesyCostPerLiterCents))),
   };
 }
 
@@ -132,9 +136,11 @@ async function salesForDay(machineId, day, excludePromotionFunded = true, client
   const { start, end } = dayRange(day);
   const dispenses = await client.dispense.findMany({
     where: { machineId, status: 'COMPLETED', createdAt: { gte: start, lt: end } },
-    select: { totalCents: true, liters: true, promoFundedCents: true },
+    select: { id: true, totalCents: true, liters: true, promoFundedCents: true },
   });
-  return salesFromDispenses(dispenses, excludePromotionFunded);
+  // Los despachos de cortesía no son venta.
+  const courtesyIds = await require('./courtesies').courtesyDispenseIds(dispenses.map((item) => item.id), client);
+  return salesFromDispenses(dispenses.filter((item) => !courtesyIds.has(item.id)), excludePromotionFunded);
 }
 
 // Crea los cortes diarios que falten de días ya cerrados (idempotente). Solo guarda días con ventas.
@@ -237,8 +243,8 @@ function reimbursementTotal(reimbursements) {
   return (Array.isArray(reimbursements) ? reimbursements : []).reduce((sum, item) => sum + Math.max(0, Math.round(Number(item?.amountCents) || 0)), 0);
 }
 
-// Resumen del mes de un socio: por máquina (con escala) + totales + reembolsos + lo transferido.
-function buildSummary(settlements, rules = {}, reimbursements = []) {
+// Resumen del mes de un socio: por máquina (con escala) + totales + reembolsos - cortesías del socio + lo transferido.
+function buildSummary(settlements, rules = {}, reimbursements = [], courtesies = null) {
   const byMachine = {};
   for (const item of settlements) (byMachine[item.machineId] || (byMachine[item.machineId] = [])).push(item);
   const machines = Object.entries(byMachine).map(([machineId, rows]) => {
@@ -252,10 +258,11 @@ function buildSummary(settlements, rules = {}, reimbursements = []) {
   totals.countedLiters = Math.round(totals.countedLiters * 100) / 100;
   totals.percent = machines.length === 1 ? machines[0].percent : null;
   totals.reimbursementCents = reimbursementTotal(reimbursements);
-  totals.dueCents = totals.payableCents - totals.rentCents + totals.reimbursementCents;
+  totals.courtesyCents = Math.max(0, Math.round(Number(courtesies?.deductionCents) || 0));
+  totals.dueCents = totals.payableCents - totals.rentCents + totals.reimbursementCents - totals.courtesyCents;
   totals.paidCents = settlements.filter((item) => item.status === STATUS.PAID).reduce((sum, item) => sum + item.payableCents, 0);
   totals.pendingCents = totals.dueCents - totals.paidCents;
-  return { machines, totals };
+  return { machines, totals, courtesies: courtesies || null };
 }
 
 async function monthlySummary(partnerId, month, client = prisma) {
@@ -283,7 +290,19 @@ async function monthlySummary(partnerId, month, client = prisma) {
       rateCents: true, amountCents: true, month: true, isInitial: true, readAt: true },
   }).catch(() => []) : [];
   const reimbursements = Array.isArray(stored?.reimbursements) ? stored.reimbursements : [];
-  const result = buildSummary(settlements, ruleMap, reimbursements);
+  // Cortesías del mes en las máquinas del socio (las que dio el socio se le descuentan).
+  const C = require('./courtesies');
+  const courtesyMachineIds = [...new Set([...machineIds, ...partnerMachines.map((item) => item.id)])];
+  const courtesyItems = await C.monthCourtesies(courtesyMachineIds, month, client);
+  const courtesyRules = courtesyItems.length ? Object.fromEntries((await client.partnerSettlementRule.findMany({
+    where: { machineId: { in: courtesyMachineIds } } }).catch(() => [])).map((rule) => [rule.machineId, normalizeRule(rule)])) : {};
+  const courtesies = { ...C.courtesyTotals(courtesyItems, courtesyRules), items: courtesyItems.map((item) => ({
+    id: item.id, type: item.type, machineId: item.machineId, createdAt: item.createdAt, costBearer: item.costBearer,
+    grantedByRole: item.grantedByRole, grantedByName: item.grantedByName, reason: item.reason, customerName: item.customerName,
+    liters: item.liters, litersDispensed: item.litersDispensed, amountCents: item.amountCents,
+    costPerLiterCents: courtesyRules[item.machineId]?.courtesyCostPerLiterCents ?? null,
+  })) };
+  const result = buildSummary(settlements, ruleMap, reimbursements, courtesies);
   const machineMap = Object.fromEntries(machines.map((machine) => [machine.id, machine]));
   result.machines = result.machines.map((line) => ({ ...line, machine: machineMap[line.machineId] || { id: line.machineId } }));
   return { partner, month, settlements, reimbursements, meterReadings, partnerMachines, emailedAt: stored?.emailedAt || null, ...result };

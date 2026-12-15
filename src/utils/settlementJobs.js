@@ -22,6 +22,8 @@ function summaryEmail(summary) {
     ['Diferencia por escala', money(totals.diffCents)],
     totals.reimbursementCents ? ['Reembolso de agua y luz', money(totals.reimbursementCents)] : null,
     totals.rentCents ? ['Renta del mes', `-${money(totals.rentCents)}`] : null,
+    summary.courtesies?.partner?.dispenses || summary.courtesies?.partner?.credits
+      ? ['Cortesías del socio', `-${money(totals.courtesyCents)}${summary.courtesies.partner.pendingRate ? ' (costo por litro pendiente)' : ''}`] : null,
     ['Transferido hasta hoy', money(totals.paidCents)],
     ['Pendiente por transferir', money(totals.pendingCents)],
   ].filter(Boolean);

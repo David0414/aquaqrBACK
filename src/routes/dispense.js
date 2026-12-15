@@ -12,6 +12,7 @@ const { requireMachineCoins } = require('../utils/machineCoins');
 const { membershipCoverage } = require('../utils/memberships');
 const { chargeDispenseTx } = require('../utils/dispenseCharge');
 const dispenseMeter = require('../utils/dispenseMeter');
+const courtesies = require('../utils/courtesies');
 
 /* ----------------------------------------------------------------------------- */
 /* Config desde .env                                                             */
@@ -1302,10 +1303,14 @@ function activeCancelKey(lock) {
 /* ----------------------------------------------------------------------------- */
 router.post('/', requireAuth, async (req, res) => {
   try {
-    const { liters, machineId, location, pulsesPerLiter, hardwareId } = req.body || {};
+    const { liters, machineId, location, pulsesPerLiter, hardwareId, courtesyId } = req.body || {};
     const { userId } = req.auth;
 
-    const ltrs = Number(liters);
+    // Despacho de cortesía: lo autoriza un administrador o el socio y sale sin cobro (total $0).
+    const courtesy = courtesyId
+      ? await courtesies.pendingDispenseCourtesy(courtesyId, userId, normalizeMachineId(machineId))
+      : null;
+    const ltrs = courtesy ? Number(courtesy.liters) : Number(liters);
     if (!ALLOWED_LITERS.has(ltrs)) {
       return res.status(400).json({
         error: 'Litros inválidos',
@@ -1316,8 +1321,9 @@ router.post('/', requireAuth, async (req, res) => {
     const safeMachineId = normalizeMachineId(machineId);
     const commandHardwareId = controlHardwareId(hardwareId, safeMachineId);
     const pricing = await getMachinePricing(safeMachineId, commandHardwareId);
-    const totalCents = totalForLiters(ltrs, pricing);
-    const pricePerLiterCents = Math.round(totalCents / ltrs);
+    const listTotalCents = totalForLiters(ltrs, pricing);
+    const pricePerLiterCents = Math.round(listTotalCents / ltrs);
+    const totalCents = courtesy ? 0 : listTotalCents;
 
     await ensureUserAndWallet(userId);
     await requireMachineLockOwner(safeMachineId, userId, {
@@ -1333,7 +1339,7 @@ router.post('/', requireAuth, async (req, res) => {
 
     const walletSnapshot = walletBalanceSnapshot(wallet);
 
-    const coverage = await membershipCoverage(prisma, userId, ltrs, pricing.machine?.id || safeMachineId);
+    const coverage = courtesy ? { coveredLiters: 0 } : await membershipCoverage(prisma, userId, ltrs, pricing.machine?.id || safeMachineId);
     const membershipCoveredCents = coveredCentsFor(totalCents, ltrs, coverage.coveredLiters);
     const payableCents = Math.max(0, totalCents - membershipCoveredCents);
     if (walletSnapshot.balanceCents < payableCents) {
@@ -1375,6 +1381,8 @@ router.post('/', requireAuth, async (req, res) => {
       },
     });
 
+    if (courtesy) await courtesies.markDispenseCourtesyUsed(courtesy.id, dispense.id);
+
     dispenseMeter.beginDispense(dispense.id, {
       hardwareId: commandHardwareId,
       requestedLiters: ltrs,
@@ -1401,6 +1409,7 @@ router.post('/', requireAuth, async (req, res) => {
       payableCents,
       membershipCoveredLiters: coverage.coveredLiters,
       membershipCoveredCents,
+      courtesy: courtesy ? { id: courtesy.id, liters: ltrs } : null,
       currency: CURRENCY,
       pulsesPerLiter: safePulsesPerLiter,
       prevBalanceCents: walletSnapshot.balanceCents,
@@ -1416,6 +1425,8 @@ router.post('/', requireAuth, async (req, res) => {
     if (isWaterserverReconnectingError(e)) {
       return sendWaterserverReconnecting(res, e);
     }
+
+    if (e.statusCode && e.statusCode < 500) return res.status(e.statusCode).json({ error: e.message });
 
     console.error('POST /api/dispense error', e);
     return res.status(500).json({ error: 'No se pudo iniciar el dispensado' });
