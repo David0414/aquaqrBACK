@@ -78,6 +78,7 @@ app.use('/webhooks', express.raw({ type: 'application/json' }), webhookRouter);
 app.use('/api/maintenance', express.json({ limit: '12mb' }), require('./routes/maintenance'));
 // Cortes del socio: acepta el comprobante de transferencia (foto o PDF)
 app.use('/api/settlements', express.json({ limit: '12mb' }), require('./routes/settlements'));
+app.use('/api/courtesies', express.json(), require('./routes/courtesies'));
 
 app.use(express.json());
 app.use('/stickers', express.static(path.join(__dirname, '..', 'stickers')));

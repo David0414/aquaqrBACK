@@ -386,6 +386,8 @@ model PartnerSettlementRule {
   waterUnit              String   @default("M3")
   initialKwh             Float?
   initialWater           Float?
+  // Cortesías dadas por el socio: costo por litro (agua + luz + insumos) que se le descuenta en el mes. Vacío = pendiente.
+  courtesyCostPerLiterCents Int?
   startDay               String
   active                 Boolean  @default(true)
   createdAt              DateTime @default(now())
@@ -462,4 +464,35 @@ model MeterReading {
 
   @@index([machineId, meter, readAt])
   @@index([machineId, month])
+}
+
+// Cortesías para clientes molestos. type: DISPENSE (despacho sin cobro, se hace con el flujo normal medido)
+// o CREDIT (abono a saldo de promoción). costBearer: PARTNER (lo dio el socio, se le descuenta en su corte)
+// o AGUA24 (lo dio el administrador, lo absorbe Agua/24). status: PENDING → USED (despacho iniciado) | CANCELLED; CREDIT nace APPLIED.
+model Courtesy {
+  id             String    @id @default(cuid())
+  type           String
+  status         String    @default("PENDING")
+  machineId      String?
+  partnerId      String?
+  grantedById    String
+  grantedByRole  String
+  grantedByName  String?
+  costBearer     String
+  liters         Float?
+  amountCents    Int?
+  reason         String
+  customerName   String?
+  customerPhone  String?
+  customerUserId String?
+  customerEmail  String?
+  dispenseId     String?   @unique
+  expiresAt      DateTime?
+  usedAt         DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([machineId, createdAt])
+  @@index([partnerId, createdAt])
+  @@index([grantedById, status])
 }

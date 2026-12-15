@@ -185,8 +185,11 @@ router.put('/rules/:machineId', requireAdministrator, async (req, res) => {
       initialKwh: optionalNumber(body.initialKwh, 'la lectura inicial de luz'), initialWater: optionalNumber(body.initialWater, 'la lectura inicial de agua'),
       waterUnit: body.waterUnit === undefined ? undefined : (meters.WATER_UNITS[body.waterUnit] ? body.waterUnit : 'M3'),
     };
+    // Costo por litro de las cortesías del socio (pesos en centavos). Vacío = pendiente (no se descuenta).
+    meterData.courtesyCostPerLiterCents = centsOf(body.courtesyCostPerLiterCents, 'el costo por litro de cortesía');
     Object.keys(meterData).forEach((key) => meterData[key] === undefined && delete meterData[key]);
     const data = { ...rule, ...meterData, tiers: rule.tiers || undefined, startDay, active: body.active !== false };
+    if (meterData.courtesyCostPerLiterCents === undefined) delete data.courtesyCostPerLiterCents;
     const saved = await prisma.partnerSettlementRule.upsert({ where: { machineId }, update: data, create: { machineId, ...data } });
     return res.json({ rule: saved });
   } catch (error) { return send(res, error, 'save rule'); }

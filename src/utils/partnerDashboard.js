@@ -133,11 +133,14 @@ async function loadDashboard(machineId, monthInput, client = prisma) {
   const month = isMonth(monthInput) ? monthInput : today.slice(0, 7);
   const from = new Date(`${shiftMonth(month, -11)}-01T00:00:00-06:00`);
   const to = new Date(new Date(`${monthBounds(month).last}T00:00:00-06:00`).getTime() + 24 * 60 * 60 * 1000);
-  const [dispenses, rule] = await Promise.all([
+  const [allDispenses, rule] = await Promise.all([
     client.dispense.findMany({ where: { machineId, status: 'COMPLETED', createdAt: { gte: from, lt: to } },
-      select: { userId: true, liters: true, totalCents: true, promoFundedCents: true, createdAt: true }, orderBy: { createdAt: 'asc' } }),
+      select: { id: true, userId: true, liters: true, totalCents: true, promoFundedCents: true, createdAt: true }, orderBy: { createdAt: 'asc' } }),
     client.partnerSettlementRule.findUnique({ where: { machineId } }).catch(() => null),
   ]);
+  // Los despachos de cortesía no son venta ni clientes del mes.
+  const courtesyIds = await require('./courtesies').courtesyDispenseIds(allDispenses.map((item) => item.id), client);
+  const dispenses = allDispenses.filter((item) => !courtesyIds.has(item.id));
   const userIds = [...new Set(dispenses.map((item) => item.userId))];
   const firsts = userIds.length ? await client.dispense.groupBy({ by: ['userId'], where: { machineId, status: 'COMPLETED', userId: { in: userIds } },
     _min: { createdAt: true } }) : [];

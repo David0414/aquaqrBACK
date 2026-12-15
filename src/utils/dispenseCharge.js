@@ -4,6 +4,14 @@ const { membershipCoverage } = require('./memberships');
 // a ledger marker so retrying completion cannot consume the membership twice.
 async function chargeDispenseTx(tx, record, debitWalletBalanceTx) {
   const existing = await tx.dispense.findUnique({ where: { id: record.id } });
+  // Despacho de cortesía (total $0): no se cobra ni se consume membresía.
+  if (Number(existing.totalCents) <= 0) {
+    const wallet = await tx.wallet.findUnique({ where: { userId: existing.userId } });
+    return { alreadyCharged: false, updatedWallet: wallet,
+      newBalanceCents: Number(wallet?.balanceCents || 0) + Number(wallet?.bonusBalanceCents || 0),
+      newRealBalanceCents: Number(wallet?.balanceCents || 0), newBonusBalanceCents: Number(wallet?.bonusBalanceCents || 0),
+      realDebitedCents: 0, bonusDebitedCents: 0, membershipCoveredLiters: 0, membershipCoveredCents: 0, chargedCents: 0, ledgerId: null };
+  }
   const externalId = `DISPENSE:${existing.id}`;
   const posted = await tx.ledgerEntry.findMany({ where: { userId: existing.userId, type: 'DEBIT', status: 'POSTED',
     OR: [{ externalId }, { source: externalId }] } });
