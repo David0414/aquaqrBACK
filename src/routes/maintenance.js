@@ -10,6 +10,10 @@ const {
   KINDS, buildSanitization, buildTechnical, buildLab, getConfig, machineStatus, canSanitize, fail,
 } = require('../utils/maintenance');
 
+const { requireAuthOrMonitorAdmin } = require('../utils/monitorAdmin');
+const { SECTIONS, parseSections, resolveRange, canDownloadLogbook, buildEvent } = require('../utils/logbook');
+const { renderLogbookPdf } = require('../utils/logbookPdf');
+
 const router = express.Router();
 
 function send(res, error, label) {
@@ -204,6 +208,59 @@ router.post('/machines/:id/lab', requireManagedMachine(), async (req, res) => {
     });
     return res.status(201).json({ ok: true, record: saved });
   } catch (error) { return send(res, error, 'lab'); }
+});
+
+// Evento suelto de mantenimiento: cambio de filtro, membrana, lámpara UV, retrolavado, regeneración (administrador).
+router.post('/machines/:id/events', requireManagedMachine(), async (req, res) => {
+  try {
+    if (req.management.role !== 'ADMIN') throw fail('Solo el administrador registra mantenimientos', 403);
+    const record = buildEvent(req.body);
+    await ensureConfig(req.managedMachine.id);
+    const saved = await prisma.maintenanceRecord.create({
+      data: { machineId: req.managedMachine.id, kind: KINDS.EVENT, performedById: req.auth.userId, ...record },
+      select: { id: true, performedAt: true, data: true },
+    });
+    if (record.data.eventType === 'UV_LAMP') {
+      await prisma.machineMaintenance.update({ where: { machineId: req.managedMachine.id }, data: { uvInstalledAt: record.performedAt } });
+    }
+    return res.status(201).json({ ok: true, record: saved });
+  } catch (error) { return send(res, error, 'event'); }
+});
+
+// Bitácoras en PDF (COFEPRIS): administrador, socio de la máquina o encargado designado.
+router.get('/machines/:id/logbook.pdf', requireAuthOrMonitorAdmin, async (req, res) => {
+  try {
+    const machine = await findMachine(req.params.id);
+    const principal = await getManagementPrincipal(req.auth);
+    const config = await getConfig(machine.id);
+    if (!canDownloadLogbook({ principal, machine, config })) throw fail('No tienes acceso a las bitácoras de esta máquina', 403);
+    const sectionKeys = parseSections(req.query.sections);
+    const range = resolveRange({ preset: req.query.preset, from: req.query.from, to: req.query.to });
+    const kinds = sectionKeys.flatMap((key) => SECTIONS[key].kinds);
+    const records = await prisma.maintenanceRecord.findMany({
+      where: { machineId: machine.id, kind: { in: kinds }, performedAt: { gte: range.from, lte: range.to } },
+      orderBy: { performedAt: 'asc' },
+      select: { id: true, kind: true, performedAt: true, performedById: true, data: true, labResult: true, notes: true },
+    });
+    const users = await userSummaries([machine.partnerId, ...records.map((item) => item.performedById)]);
+    const partner = machine.partnerId ? users[machine.partnerId] : null;
+    const withUsers = records.map((item) => ({ ...item, performedBy: users[item.performedById] || null }));
+    const sections = sectionKeys.map((key) => ({ key, records: withUsers.filter((item) => SECTIONS[key].kinds.includes(item.kind)) }));
+    const pdf = await renderLogbookPdf({
+      header: {
+        businessName: machine.name, address: machine.address || machine.location, serialNumber: machine.serialNumber,
+        machineId: machine.id, responsible: partner ? (partner.name ? `${partner.name} (${partner.email})` : partner.email) : 'Administración Agua/24',
+        rangeLabel: range.label, from: range.from, to: range.to, generatedAt: new Date(),
+      },
+      sections,
+      loadPhotos: async (record) => (await prisma.maintenanceRecord.findUnique({ where: { id: record.id }, select: { photos: true } }))?.photos || null,
+    });
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.set('Cache-Control', 'no-store');
+    res.set('Content-Type', 'application/pdf');
+    res.set('Content-Disposition', `attachment; filename="Bitacora-${machine.id}-${stamp}.pdf"`);
+    return res.send(pdf);
+  } catch (error) { return send(res, error, 'logbook'); }
 });
 
 // Fecha de instalación de la lámpara UV (administrador).

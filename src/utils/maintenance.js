@@ -5,7 +5,7 @@ const { prisma } = require('../db');
 const { buildTechnicalReview } = require('./technicalReview');
 
 const DAY_MS = 86400000;
-const KINDS = { SANITIZATION: 'SANITIZATION', TECHNICAL: 'TECHNICAL', LAB: 'LAB' };
+const KINDS = { SANITIZATION: 'SANITIZATION', TECHNICAL: 'TECHNICAL', LAB: 'LAB', EVENT: 'EVENT' };
 const LAB_RESULTS = ['APTO', 'NO_APTO'];
 // Días de atraso a partir de los cuales escala la alerta de sanitización.
 const LEVELS = { OK: 0, DUE: 1, LATE: 2, CRITICAL: 3 };
@@ -16,7 +16,7 @@ const LAB_VALID_DAYS = 45;
 
 const DEFAULTS = { sanitizationIntervalDays: 7, technicalIntervalDays: 15, labIntervalDays: 30 };
 
-const SANITIZATION_ITEMS = ['boquilla', 'ventana', 'cubiculo'];
+const SANITIZATION_ITEMS = ['boquilla', 'ventana', 'cubiculo', 'exterior'];
 const MAX_PHOTO_CHARS = 1_600_000; // ~1.2 MB por foto (data URL)
 const MAX_REPORT_CHARS = 6_000_000; // ~4.5 MB por reporte (data URL)
 
@@ -82,7 +82,7 @@ function parsePhotos(photos, { min, max }) {
 function buildSanitization(body) {
   const checklist = body?.checklist || {};
   const done = Object.fromEntries(SANITIZATION_ITEMS.map((item) => [item, checklist[item] === true]));
-  if (!SANITIZATION_ITEMS.every((item) => done[item])) throw fail('Marca las tres zonas sanitizadas');
+  if (!SANITIZATION_ITEMS.every((item) => done[item])) throw fail('Marca todas las zonas sanitizadas');
   return { data: { checklist: done }, photos: parsePhotos(body?.photos, { min: 1, max: 2 }), notes: cleanText(body?.notes, 500) };
 }
 
@@ -102,7 +102,7 @@ function buildLab(body) {
     performedAt,
     labResult: result,
     labReport: report,
-    data: { laboratory: cleanText(body?.laboratory, 120), parameters: cleanText(body?.parameters, 300) },
+    data: { laboratory: cleanText(body?.laboratory, 120), parameters: cleanText(body?.parameters, 300), actionTaken: cleanText(body?.actionTaken, 500) },
     notes: cleanText(body?.notes, 500),
   };
 }

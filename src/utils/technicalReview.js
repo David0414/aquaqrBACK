@@ -17,10 +17,13 @@ const TECH_FIELDS = [
   { key: 'carbonFilter', label: 'Filtro mixto (carbón)', type: 'select', options: ['Bien', 'Sucio', 'Se cambió'] },
   { key: 'chlorineAfterCarbon', label: '¿Hay cloro después del carbón?', type: 'bool' },
   { key: 'softenerSalt', label: 'Sal del suavizador', type: 'select', options: ['Bien', 'Se rellenó'] },
+  { key: 'backwashDone', label: 'Retrolavado del filtro realizado', type: 'bool', photoOptional: true },
+  { key: 'softenerRegenerated', label: 'Regeneración del suavizador realizada', type: 'bool', photoOptional: true },
   { key: 'hardnessOut', label: 'Dureza a la salida del suavizador', type: 'number', max: 5000, range: { max: 200, unit: 'mg/L' } },
   { key: 'tdsOut', label: 'TDS del producto (ppm)', type: 'number', max: 5000, range: { min: 50, max: 300, unit: 'ppm' } },
   { key: 'ph', label: 'pH del producto', type: 'number', max: 14, range: { min: 6.5, max: 8.5, unit: 'pH' } },
   { key: 'freeChlorine', label: 'Cloro libre en producto (mg/L)', type: 'number', max: 50, range: { min: 0.2, max: 1.5, unit: 'mg/L' } },
+  { key: 'membraneReplaced', label: '¿Se cambió la membrana?', type: 'bool', photoOptional: true },
   { key: 'pumpPressurePsi', label: 'Presión de la bomba (psi)', type: 'number', max: 500 },
   { key: 'fillSeconds', label: 'Segundos para llenar 20 L', type: 'number', max: 3600 },
   { key: 'volumeOk', label: '¿Salieron 20 L reales?', type: 'bool' },
@@ -75,6 +78,7 @@ function buildTechnicalReview(body) {
   const byField = {};
   for (const field of applies) {
     const list = Array.isArray(sentByField[field.key]) ? sentByField[field.key] : [];
+    if (!list.length && field.photoOptional) continue;
     if (!list.length) throw fail(`Falta foto en: ${field.label}`);
     if (list.length > MAX_PHOTOS_PER_FIELD) throw fail(`Máximo ${MAX_PHOTOS_PER_FIELD} fotos en: ${field.label}`);
     if (!list.every(validDataUrl)) throw fail(`La foto de "${field.label}" no es válida o es muy pesada`);
