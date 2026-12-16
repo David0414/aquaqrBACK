@@ -41,8 +41,11 @@ test('validaciones: motivo, litros y tope del abono', () => {
   assert.equal(C.validReason('  Cliente reclama   despacho incompleto '), 'Cliente reclama despacho incompleto');
   assert.throws(() => C.validLiters(7), /5, 10 o 20/);
   assert.equal(C.validLiters('20'), 20);
-  assert.throws(() => C.validCreditCents(20100), /máximo/);
-  assert.equal(C.validCreditCents(5000), 5000);
+  assert.throws(() => C.validCreditCents(3701, 3700), /máximo/);
+  assert.equal(C.validCreditCents(3700, 3700), 3700);
+  const opts = C.creditOptionsFor({ pricePerGarrafonCents: 1850, price5LCents: 600, price10LCents: 950 });
+  assert.deepEqual(opts.presetsCents, [600, 950, 1850, 3700]);
+  assert.equal(opts.maxCents, 3700);
 });
 
 test('permisos: el socio solo en sus máquinas; el admin en cualquiera', async () => {

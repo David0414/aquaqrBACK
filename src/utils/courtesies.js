@@ -13,8 +13,25 @@ const TYPES = { DISPENSE: 'DISPENSE', CREDIT: 'CREDIT' };
 const STATUS = { PENDING: 'PENDING', USED: 'USED', CANCELLED: 'CANCELLED', APPLIED: 'APPLIED' };
 const BEARERS = { PARTNER: 'PARTNER', AGUA24: 'AGUA24' };
 const DISPENSE_LITERS = [5, 10, 20];
-const CREDIT_PRESETS_CENTS = [1000, 2000, 3500, 5000, 10000];
-const MAX_CREDIT_CENTS = 20000;
+// Abonos: los montos salen de los precios de la máquina (5, 10, 20 L y 2 garrafones); el tope es 2 garrafones.
+const DEFAULT_GARRAFON_CENTS = Number(process.env.PRICE_PER_GARRAFON_CENTS) > 0 ? Math.round(Number(process.env.PRICE_PER_GARRAFON_CENTS)) : 3500;
+const MAX_GARRAFONES_CREDIT = 2;
+function machinePrices(machine) {
+  const garrafon = Number(machine?.pricePerGarrafonCents) > 0 ? Math.round(Number(machine.pricePerGarrafonCents)) : DEFAULT_GARRAFON_CENTS;
+  const size = (value, liters) => (Number.isInteger(value) && value > 0 ? value : Math.round(garrafon * liters / 20));
+  return { 5: size(machine?.price5LCents, 5), 10: size(machine?.price10LCents, 10), 20: garrafon };
+}
+function creditOptionsFor(machine) {
+  const prices = machinePrices(machine);
+  const maxCents = prices[20] * MAX_GARRAFONES_CREDIT;
+  return { presetsCents: [prices[5], prices[10], prices[20], maxCents],
+    presetLabels: ['5 L', '10 L', '20 L', '2 garrafones'], maxCents };
+}
+// Sin máquina elegida (solo administrador): se toma el garrafón más caro de sus máquinas.
+async function creditBaseMachine(principal, client = prisma) {
+  const machines = await client.machine.findMany({ where: machineScope(principal), select: { pricePerGarrafonCents: true, price5LCents: true, price10LCents: true } });
+  return machines.sort((a, b) => (Number(b.pricePerGarrafonCents) || 0) - (Number(a.pricePerGarrafonCents) || 0))[0] || null;
+}
 const REASON_MIN = 10;
 const DISPENSE_TTL_MS = 30 * 60 * 1000;
 const TZ_OFFSET = '-06:00';
@@ -49,10 +66,10 @@ function validLiters(value) {
   return liters;
 }
 
-function validCreditCents(value) {
+function validCreditCents(value, maxCents) {
   const cents = Math.round(Number(value));
   if (!Number.isFinite(cents) || cents < 100) throw fail('Indica el monto del abono');
-  if (cents > MAX_CREDIT_CENTS) throw fail(`El abono máximo por cortesía es de $${MAX_CREDIT_CENTS / 100}`);
+  if (cents > maxCents) throw fail(`El abono máximo por cortesía es de $${(maxCents / 100).toFixed(2)} (2 garrafones)`);
   return cents;
 }
 
@@ -175,11 +192,12 @@ async function findCustomer(query, client = prisma) {
 
 // Abono de saldo: suma al saldo de promoción del cliente y deja movimiento "Cortesía: <motivo>". Todo en una transacción.
 async function createCreditCourtesy(principal, body = {}, client = prisma) {
-  const amountCents = validCreditCents(body.amountCents);
   const reason = validReason(body.reason);
   let machine = null;
   if (body.machineId) machine = await getManagedMachine(principal, body.machineId, undefined, client);
   else if (principal.role !== 'ADMIN') throw fail('Elige la máquina donde está el cliente');
+  const { maxCents } = creditOptionsFor(machine || await creditBaseMachine(principal, client));
+  const amountCents = validCreditCents(body.amountCents, maxCents);
   const customer = await client.user.findUnique({ where: { id: String(body.customerUserId || '') }, select: { id: true, name: true, email: true, phone: true } });
   if (!customer) throw fail('Cliente no encontrado', 404);
   if (customer.id === principal.userId) throw fail('No puedes abonarte saldo a ti mismo');
@@ -229,8 +247,8 @@ async function courtesyDispenseIds(dispenseIds, client = prisma) {
 }
 
 module.exports = {
-  TYPES, STATUS, BEARERS, DISPENSE_LITERS, CREDIT_PRESETS_CENTS, MAX_CREDIT_CENTS, REASON_MIN, DISPENSE_TTL_MS,
-  fail, costBearerFor, validReason, validLiters, validCreditCents, cleanPhone, monthRange, effectiveLiters, courtesyTotals,
+  TYPES, STATUS, BEARERS, DISPENSE_LITERS, MAX_GARRAFONES_CREDIT, REASON_MIN, DISPENSE_TTL_MS,
+  fail, costBearerFor, validReason, validLiters, validCreditCents, machinePrices, creditOptionsFor, creditBaseMachine, cleanPhone, monthRange, effectiveLiters, courtesyTotals,
   withDispenses, createDispenseCourtesy, cancelDispenseCourtesy, pendingDispenseCourtesy, markDispenseCourtesyUsed,
   findCustomer, createCreditCourtesy, listCourtesies, monthCourtesies, courtesyDispenseIds,
 };
