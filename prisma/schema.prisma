@@ -496,3 +496,18 @@ model Courtesy {
   @@index([partnerId, createdAt])
   @@index([grantedById, status])
 }
+
+// Bitácora de cambios de rol (Cliente / Socio / Administrador) hechos desde "Usuarios y permisos".
+model RoleChangeLog {
+  id            String   @id @default(cuid())
+  userId        String
+  email         String?
+  fromRole      String
+  toRole        String
+  changedById   String?
+  changedByName String?
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+}
