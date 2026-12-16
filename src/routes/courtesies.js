@@ -20,7 +20,8 @@ router.get('/', requireManagement, async (req, res) => {
       machineId: req.query.machineId || undefined,
     });
     res.set('Cache-Control', 'no-store');
-    return res.json({ items, presetsCents: C.CREDIT_PRESETS_CENTS, maxCreditCents: C.MAX_CREDIT_CENTS, liters: C.DISPENSE_LITERS,
+    const general = C.creditOptionsFor(await C.creditBaseMachine(req.management));
+    return res.json({ items, presetsCents: general.presetsCents, presetLabels: general.presetLabels, maxCreditCents: general.maxCents, liters: C.DISPENSE_LITERS,
       role: req.management.role, costBearer: C.costBearerFor(req.management.role) });
   } catch (error) { return send(res, error, 'list'); }
 });
