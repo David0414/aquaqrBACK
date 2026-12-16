@@ -4,6 +4,7 @@ const { prisma } = require('../db');
 const { requireAuthOrMonitorAdmin, createAdminSession } = require('../utils/monitorAdmin');
 const { authenticateAdmin } = require('../utils/adminAccounts');
 const { getManagementPrincipal, canManage, requireAdministrator, sendAccessError, normalizeMachineId } = require('../utils/managementAccess');
+const UserRoles = require('../utils/userRoles');
 
 const router = express.Router();
 const loginAttempts = new Map();
@@ -115,6 +116,54 @@ router.put('/machines/:id/partner', requireAdministrator, async (req, res) => {
     return res.json({ ok: true, machine });
   } catch (error) {
     if (error.code === 'P2034') error = Object.assign(new Error('La asignación cambió al mismo tiempo. Intenta de nuevo.'), { statusCode: 409 });
+    return sendAccessError(res, error);
+  }
+});
+
+// ---- Usuarios y permisos (solo administrador) ----
+router.get('/users', requireAdministrator, async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const items = await UserRoles.searchUsers(q);
+    // Si escriben un correo completo de alguien registrado que aún no tiene fila en la base, se busca en Clerk.
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(q) && !items.some((user) => String(user.email || '').toLowerCase() === q)) {
+      try {
+        const account = await findPartnerAccount({ email: q });
+        if (!items.some((user) => user.id === account.id)) {
+          const email = account.emailAddresses.find((item) => item.id === account.primaryEmailAddressId)?.emailAddress || q;
+          const name = [account.firstName, account.lastName].filter(Boolean).join(' ') || account.username || null;
+          items.unshift({ id: account.id, email, name, role: 'CUSTOMER', managementAccessActive: false, createdAt: null, machines: [], fromClerk: true });
+        }
+      } catch { /* sin cuenta con ese correo: se devuelve lo encontrado */ }
+    }
+    res.set('Cache-Control', 'no-store');
+    return res.json({ items });
+  } catch (error) { return sendAccessError(res, error); }
+});
+
+router.get('/users/role-log', requireAdministrator, async (_req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    return res.json({ items: await UserRoles.roleLog() });
+  } catch (error) { return sendAccessError(res, error); }
+});
+
+router.put('/users/:id/role', requireAdministrator, async (req, res) => {
+  try {
+    const targetId = String(req.params.id || '');
+    let account;
+    const exists = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true } });
+    if (!exists) {
+      const clerkAccount = await findPartnerAccount({ clerkUserId: targetId });
+      account = { id: clerkAccount.id,
+        email: clerkAccount.emailAddresses.find((item) => item.id === clerkAccount.primaryEmailAddressId)?.emailAddress || null,
+        name: [clerkAccount.firstName, clerkAccount.lastName].filter(Boolean).join(' ') || clerkAccount.username || null };
+    }
+    const principal = { ...req.management, monitorAdmin: Boolean(req.auth?.monitorAdmin) };
+    const result = await UserRoles.changeUserRole({ principal, targetId, role: req.body?.role, account });
+    return res.json({ ok: true, ...result });
+  } catch (error) {
+    if (error.status === 404) error = Object.assign(new Error('Cuenta no encontrada'), { statusCode: 404 });
     return sendAccessError(res, error);
   }
 });
