@@ -51,7 +51,7 @@ router.get('/summary', requireAuth, async (req, res) => {
       ? { ...promotion, config: { ...promotion.config, ...membershipQuote(promotion, machine.pricePerGarrafonCents) } } : promotion);
 
     await Promise.all([
-      ensureWelcomeReward(prisma, userId, promotions),
+      ensureWelcomeReward(prisma, userId, promotions, machine?.id || req.query.machineId),
       settleMonthlyRewards(prisma, userId, new Date(), promotions),
     ]);
 

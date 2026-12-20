@@ -493,16 +493,31 @@ async function applyRewardCreditTx(tx, reward) {
   };
 }
 
-async function ensureWelcomeReward(client, userId, promotions = null) {
+// Regalo de bienvenida = un garrafón (20 L) al precio de la máquina del cliente.
+// Sin máquina conocida, se usa el garrafón más caro de las máquinas activas, para que nunca quede corto.
+async function welcomeGarrafonCents(client, machineId) {
+  const id = String(machineId || '').trim().toUpperCase();
+  if (id) {
+    const machine = await client.machine.findUnique({ where: { id }, select: { pricePerGarrafonCents: true } }).catch(() => null);
+    if (Number(machine?.pricePerGarrafonCents) > 0) return Math.round(Number(machine.pricePerGarrafonCents));
+  }
+  const top = await client.machine.findFirst({ where: { isActive: true, pricePerGarrafonCents: { gt: 0 } },
+    orderBy: { pricePerGarrafonCents: 'desc' }, select: { pricePerGarrafonCents: true } }).catch(() => null);
+  return Number(top?.pricePerGarrafonCents) > 0 ? Math.round(Number(top.pricePerGarrafonCents)) : PRICE_PER_GARRAFON_CENTS;
+}
+
+async function ensureWelcomeReward(client, userId, promotions = null, machineId = null) {
   const resolvedPromotions = await resolvePromotions(client, promotions);
   const welcomePromotion = getPromotionByKey(resolvedPromotions, PROMOTION_KEYS.WELCOME);
   if (!welcomePromotion?.isActive) return null;
 
   const wallet = await client.wallet.findUnique({ where: { userId } });
   if (!wallet) return null;
+  const already = await client.rewardCredit.findFirst({ where: { externalId: `reward:welcome:${userId}` }, select: { id: true } }).catch(() => null);
+  if (already) return null;
+  const amountCents = await welcomeGarrafonCents(client, machineId);
 
   return client.$transaction(async (tx) => {
-    const amountCents = Number(welcomePromotion.config?.welcomeBonusCents) || PRICE_PER_GARRAFON_CENTS;
     return applyRewardCreditTx(tx, {
       userId,
       promotionKey: welcomePromotion.key,
@@ -731,6 +746,7 @@ module.exports = {
   getPointsTier,
   applyRewardCreditTx,
   ensureWelcomeReward,
+  welcomeGarrafonCents,
   settleMonthlyRewards,
   getCurrentMonthRewardPreview,
   getUserRewardTotals,

@@ -25,7 +25,7 @@ router.get('/me/wallet', requireAuth, async (req, res) => {
       create: { userId, balanceCents: 0, bonusBalanceCents: 0 },
     });
 
-    await ensureWelcomeReward(prisma, userId);
+    await ensureWelcomeReward(prisma, userId, null, req.query.machineId);
     await settleMonthlyRewards(prisma, userId);
 
     const freshWallet = await prisma.wallet.findUnique({ where: { userId } });
