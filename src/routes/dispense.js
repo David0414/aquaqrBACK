@@ -825,20 +825,6 @@ function updatePulsesPerLiterForHardware(value, hardwareId) {
   return nextValue;
 }
 
-// La calibración vale lo que está guardado en la máquina (panel › Ajuste de llenado), nunca lo que mande el celular,
-// que puede traer un valor viejo guardado y deshacer la calibración.
-async function savedPulsesPerLiter(hardwareIdValue, machineIdValue) {
-  const hardwareId = normalizeHardwareId(hardwareIdValue);
-  let machine = null;
-  if (machineIdValue) machine = await prisma.machine.findUnique({ where: { id: String(machineIdValue) }, select: { calibrationPulsesPerLiter: true, hardwareId: true } }).catch(() => null);
-  if (!machine && hardwareId) machine = await prisma.machine.findFirst({ where: { hardwareId }, select: { calibrationPulsesPerLiter: true, hardwareId: true } }).catch(() => null);
-  const hw = normalizeHardwareId(machine?.hardwareId || hardwareId);
-  if (Number.isInteger(machine?.calibrationPulsesPerLiter) && machine.calibrationPulsesPerLiter > 0) {
-    return updatePulsesPerLiterForHardware(machine.calibrationPulsesPerLiter, hw);
-  }
-  return getPulsesPerLiterForHardware(hw);
-}
-
 function buildControlCommandLine(command, pulsesPerLiter, hardwareIdValue) {
   const commandText = String(command || '').trim().toUpperCase();
   const hardwareId = effectiveHardwareId(hardwareIdValue);
@@ -1289,7 +1275,7 @@ async function sendDemoAction(action, pulsesPerLiter, hardwareId) {
     throw error;
   }
 
-  const safePulsesPerLiter = await savedPulsesPerLiter(hardwareId);
+  const safePulsesPerLiter = updatePulsesPerLiterForHardware(pulsesPerLiter, hardwareId);
   const commandLine = buildControlCommandLine(command, safePulsesPerLiter, hardwareId);
   const out = await enqueueControlCommand(commandLine);
   assertWaterserverAccepted(out);
@@ -1372,7 +1358,7 @@ router.post('/', requireAuth, async (req, res) => {
 
     // Inicia el llenado en el equipo, pero no descuenta saldo todavia.
     // El cobro se confirma cuando la telemetria reporta proceso finalizado.
-    const safePulsesPerLiter = await savedPulsesPerLiter(hardwareId, machineId);
+    const safePulsesPerLiter = sanitizePulsesPerLiter(pulsesPerLiter);
     // Lectura del contador de pulsos antes de arrancar: sirve para medir lo despachado si se cancela.
     const startReading = dispenseMeter.latestReading(commandHardwareId);
     const commandOut = await enqueueControlCommand(buildControlCommandLine(
@@ -1777,7 +1763,7 @@ router.post('/active/cancel', requireAuth, async (req, res) => {
     const requestKey = activeCancelKey(lock);
     if (!activeCancelRequestsInFlight.has(requestKey)) {
       activeCancelRequestsInFlight.set(requestKey, (async () => {
-        const safePulsesPerLiter = await savedPulsesPerLiter(lock.hardwareId, lock.machineId);
+        const safePulsesPerLiter = updatePulsesPerLiterForHardware(req.body?.pulsesPerLiter, lock.hardwareId);
         if (lock.txId) cancelInFlight.add(lock.txId);
         // Se mide lo despachado ANTES de reiniciar la máquina (el reinicio puede borrar el contador).
         const measurement = lock.txId ? dispenseMeter.measureDispense(lock.txId) : null;
