@@ -8,7 +8,7 @@ const UserRoles = require('../utils/userRoles');
 
 const router = express.Router();
 const loginAttempts = new Map();
-const partnerSelect = { id: true, name: true, email: true, role: true, managementAccessActive: true,
+const partnerSelect = { id: true, name: true, email: true, role: true, managementAccessActive: true, partnerType: true,
   ownedMachines: { select: { id: true, name: true, location: true, isActive: true }, orderBy: { id: 'asc' } } };
 
 router.post('/login', async (req, res) => {
@@ -88,6 +88,18 @@ router.put('/partners/:id/access', requireAdministrator, async (req, res) => {
       data: { managementAccessActive: req.body.active } });
     if (!result.count) return res.status(404).json({ error: 'Socio no encontrado' });
     return res.json({ ok: true });
+  } catch (error) { return sendAccessError(res, error); }
+});
+
+const PARTNER_TYPES = ['HOST', 'OWNER'];
+// Tipo de socio: HOST (anfitrión, solo sanitización) u OWNER (dueño, todo el mantenimiento de sus máquinas).
+router.put('/partners/:id/type', requireAdministrator, async (req, res) => {
+  try {
+    const partnerType = String(req.body?.partnerType || '').toUpperCase();
+    if (!PARTNER_TYPES.includes(partnerType)) return res.status(400).json({ error: 'Elige Anfitrión o Dueño' });
+    const result = await prisma.user.updateMany({ where: { id: req.params.id, role: 'PARTNER' }, data: { partnerType } });
+    if (!result.count) return res.status(404).json({ error: 'Socio no encontrado' });
+    return res.json({ ok: true, partnerType });
   } catch (error) { return sendAccessError(res, error); }
 });
 

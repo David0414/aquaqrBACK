@@ -4,7 +4,7 @@ const express = require('express');
 const { prisma } = require('../db');
 const { requireAuth } = require('../utils/auth');
 const {
-  getManagementPrincipal, requireManagement, requireAdministrator, requireManagedMachine, machineScope, normalizeMachineId,
+  getManagementPrincipal, canRecordFullMaintenance, requireManagement, requireAdministrator, requireManagedMachine, machineScope, normalizeMachineId,
 } = require('../utils/managementAccess');
 const {
   KINDS, buildSanitization, buildTechnical, buildLab, getConfig, machineStatus, canSanitize, fail,
@@ -144,7 +144,8 @@ router.get('/machines/:id', requireManagedMachine(), async (req, res) => {
     const users = await userSummaries([status.sanitizerUserId, req.managedMachine.partnerId, ...records.map((item) => item.performedById)]);
     res.set('Cache-Control', 'no-store');
     return res.json({
-      status, role: req.management.role,
+      status, role: req.management.role, partnerType: req.management.partnerType,
+      canRecordFull: canRecordFullMaintenance(req.management),
       sanitizer: status.sanitizerUserId ? users[status.sanitizerUserId] || null : null,
       partner: req.managedMachine.partnerId ? users[req.managedMachine.partnerId] || null : null,
       records: records.map((item) => ({ ...item, performedBy: users[item.performedById] || null })),
@@ -179,10 +180,10 @@ router.put('/machines/:id/sanitizer', requireManagedMachine(), async (req, res) 
   } catch (error) { return send(res, error, 'sanitizer'); }
 });
 
-// Revisión técnica (administrador).
+// Revisión técnica (administrador o socio dueño, en sus máquinas).
 router.post('/machines/:id/technical', requireManagedMachine(), async (req, res) => {
   try {
-    if (req.management.role !== 'ADMIN') throw fail('Solo el administrador registra revisiones técnicas', 403);
+    if (!canRecordFullMaintenance(req.management)) throw fail('Solo el administrador o el socio dueño registran revisiones técnicas', 403);
     const record = buildTechnical(req.body);
     await ensureConfig(req.managedMachine.id);
     const saved = await prisma.maintenanceRecord.create({
@@ -196,10 +197,10 @@ router.post('/machines/:id/technical', requireManagedMachine(), async (req, res)
   } catch (error) { return send(res, error, 'technical'); }
 });
 
-// Análisis de laboratorio (administrador).
+// Análisis de laboratorio (administrador o socio dueño, en sus máquinas).
 router.post('/machines/:id/lab', requireManagedMachine(), async (req, res) => {
   try {
-    if (req.management.role !== 'ADMIN') throw fail('Solo el administrador registra análisis de laboratorio', 403);
+    if (!canRecordFullMaintenance(req.management)) throw fail('Solo el administrador o el socio dueño registran análisis de laboratorio', 403);
     const record = buildLab(req.body);
     await ensureConfig(req.managedMachine.id);
     const saved = await prisma.maintenanceRecord.create({
@@ -210,10 +211,10 @@ router.post('/machines/:id/lab', requireManagedMachine(), async (req, res) => {
   } catch (error) { return send(res, error, 'lab'); }
 });
 
-// Evento suelto de mantenimiento: cambio de filtro, membrana, lámpara UV, retrolavado, regeneración (administrador).
+// Evento suelto de mantenimiento: cambio de filtro, membrana, lámpara UV, retrolavado, regeneración (administrador o socio dueño).
 router.post('/machines/:id/events', requireManagedMachine(), async (req, res) => {
   try {
-    if (req.management.role !== 'ADMIN') throw fail('Solo el administrador registra mantenimientos', 403);
+    if (!canRecordFullMaintenance(req.management)) throw fail('Solo el administrador o el socio dueño registran mantenimientos', 403);
     const record = buildEvent(req.body);
     await ensureConfig(req.managedMachine.id);
     const saved = await prisma.maintenanceRecord.create({
