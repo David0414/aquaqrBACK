@@ -3,7 +3,7 @@ const { prisma } = require('../db');
 // Cambio de rol de usuarios (Cliente / Socio / Administrador) con candados y bitácora.
 const ROLES = ['CUSTOMER', 'PARTNER', 'ADMIN'];
 const ROLE_LABELS = { CUSTOMER: 'Cliente', PARTNER: 'Socio', ADMIN: 'Administrador' };
-const userSelect = { id: true, email: true, name: true, role: true, managementAccessActive: true, createdAt: true,
+const userSelect = { id: true, email: true, name: true, role: true, managementAccessActive: true, partnerType: true, createdAt: true,
   ownedMachines: { select: { id: true }, orderBy: { id: 'asc' } } };
 
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });

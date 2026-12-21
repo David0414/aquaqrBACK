@@ -54,6 +54,8 @@ model User {
   createdAt DateTime @default(now())
   role      UserRole @default(CUSTOMER)
   managementAccessActive Boolean @default(true)
+  // Tipo de socio: HOST (anfitrión, máquina de Agua/24) u OWNER (dueño, compró EVA).
+  partnerType String @default("HOST")
   adminCredential AdminCredential?
   ownedMachines Machine[] @relation("PartnerMachines")
 

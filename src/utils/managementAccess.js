@@ -10,11 +10,18 @@ const normalizeHardwareId = (value) => {
 async function getManagementPrincipal(auth, client = prisma) {
   if (auth?.monitorAdmin) return { userId: auth.userId, role: 'ADMIN', active: true };
   const user = await client.user.findUnique({ where: { id: auth.userId }, select: {
-    id: true, name: true, email: true, role: true, managementAccessActive: true,
+    id: true, name: true, email: true, role: true, managementAccessActive: true, partnerType: true,
   } });
   const bootstrapAdmins = String(process.env.ADMIN_CLERK_USER_IDS || '').split(',').map((id) => id.trim()).filter(Boolean);
   const role = bootstrapAdmins.includes(auth.userId) ? 'ADMIN' : (user?.role || 'CUSTOMER');
-  return { userId: auth.userId, role, active: user?.managementAccessActive !== false, name: user?.name, email: user?.email };
+  return { userId: auth.userId, role, active: user?.managementAccessActive !== false, name: user?.name, email: user?.email,
+    partnerType: user?.partnerType === 'OWNER' ? 'OWNER' : 'HOST' };
+}
+
+// Registra revisión técnica, laboratorio y eventos: administrador o socio dueño (en sus máquinas).
+function canRecordFullMaintenance(principal) {
+  if (!principal?.active) return false;
+  return principal.role === 'ADMIN' || (principal.role === 'PARTNER' && principal.partnerType === 'OWNER');
 }
 
 function canManage(principal) {
@@ -71,5 +78,5 @@ function requireManagedMachine(source = 'params', field = 'id', checkHardware = 
   });
 }
 
-module.exports = { getManagementPrincipal, canManage, machineScope, requireManagement, requireAdministrator,
+module.exports = { getManagementPrincipal, canManage, canRecordFullMaintenance, machineScope, requireManagement, requireAdministrator,
   getManagedMachine, requireManagedMachine, sendAccessError, normalizeMachineId, normalizeHardwareId };

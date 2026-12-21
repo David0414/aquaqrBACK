@@ -266,6 +266,7 @@ router.get('/summary', requireManagement, async (req, res) => {
     return res.json({
       machines,
       role: req.management.role,
+      partnerType: req.management.partnerType,
       name: req.management.name || null,
       promotions,
       sales,
