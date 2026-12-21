@@ -1642,6 +1642,8 @@ router.get('/config', async (req, res) => {
       optionsLiters,
       allowedLiters: optionsLiters,
       coinsEnabled: pricing.machine?.coinsEnabled === true,
+      calibrationPreviousPulsesPerLiter: pricing.machine?.calibrationPreviousPulsesPerLiter ?? null,
+      calibrationUpdatedAt: pricing.machine?.calibrationUpdatedAt ?? null,
     });
   } catch (e) {
     console.error('GET /api/dispense/config error', e);
@@ -1657,12 +1659,15 @@ router.post('/config/pulses', requireManagedMachine('body', 'machineId', true), 
     return res.status(400).json({ error: 'Ccal debe ser un número entero entre 1 y 65,535 pulsos por litro' });
   }
   try {
+    const before = await prisma.machine.findUnique({ where: { id: req.managedMachine.id }, select: { calibrationPulsesPerLiter: true } });
+    const previous = Number.isInteger(before?.calibrationPulsesPerLiter) ? before.calibrationPulsesPerLiter : getPulsesPerLiterForHardware(hardwareId);
+    const updatedAt = new Date();
     await prisma.machine.update({
       where: { id: req.managedMachine.id },
-      data: { calibrationPulsesPerLiter: pulsesPerLiter },
+      data: { calibrationPulsesPerLiter: pulsesPerLiter, calibrationPreviousPulsesPerLiter: previous, calibrationUpdatedAt: updatedAt },
     });
     updatePulsesPerLiterForHardware(pulsesPerLiter, hardwareId);
-    return res.json({ ok: true, pulsesPerLiter, hardwareId, defaultPulsesPerLiter: DEFAULT_PULSES_PER_LITER });
+    return res.json({ ok: true, pulsesPerLiter, previousPulsesPerLiter: previous, updatedAt, hardwareId, defaultPulsesPerLiter: DEFAULT_PULSES_PER_LITER });
   } catch (error) {
     console.error('POST /api/dispense/config/pulses error', error);
     return res.status(500).json({ error: 'No se pudo guardar Ccal para esta máquina' });

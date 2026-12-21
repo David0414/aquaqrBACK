@@ -212,6 +212,8 @@ model Machine {
   serialNumber          String?
   hardwareId            String?
   calibrationPulsesPerLiter Int?
+  calibrationPreviousPulsesPerLiter Int?
+  calibrationUpdatedAt DateTime?
   partnerId             String?
   partner               User? @relation("PartnerMachines", fields: [partnerId], references: [id], onDelete: SetNull)
   pricePerGarrafonCents Int      @default(3500)
