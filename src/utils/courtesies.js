@@ -33,6 +33,8 @@ async function creditBaseMachine(principal, client = prisma) {
   return machines.sort((a, b) => (Number(b.pricePerGarrafonCents) || 0) - (Number(a.pricePerGarrafonCents) || 0))[0] || null;
 }
 const REASON_MIN = 10;
+// Únicos administradores que pueden abonarse saldo a sí mismos (Antonio Mendoza). Se puede ampliar con SELF_CREDIT_USER_IDS.
+const SELF_CREDIT_USER_IDS = (process.env.SELF_CREDIT_USER_IDS || 'user_33igMpreHrCJGkrbRGoGaGnXFeV').split(',').map((id) => id.trim()).filter(Boolean);
 const DISPENSE_TTL_MS = 30 * 60 * 1000;
 const TZ_OFFSET = '-06:00';
 
@@ -200,7 +202,9 @@ async function createCreditCourtesy(principal, body = {}, client = prisma) {
   const amountCents = validCreditCents(body.amountCents, maxCents);
   const customer = await client.user.findUnique({ where: { id: String(body.customerUserId || '') }, select: { id: true, name: true, email: true, phone: true } });
   if (!customer) throw fail('Cliente no encontrado', 404);
-  if (customer.id === principal.userId) throw fail('No puedes abonarte saldo a ti mismo');
+  if (customer.id === principal.userId && !(principal.role === 'ADMIN' && SELF_CREDIT_USER_IDS.includes(principal.userId))) {
+    throw fail('No puedes abonarte saldo a ti mismo');
+  }
   return client.$transaction(async (tx) => {
     const courtesy = await tx.courtesy.create({ data: {
       type: TYPES.CREDIT, status: STATUS.APPLIED, machineId: machine?.id || null, partnerId: machine?.partnerId || null, ...grantedBy(principal),
