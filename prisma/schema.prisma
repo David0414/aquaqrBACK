@@ -515,3 +515,37 @@ model RoleChangeLog {
   @@index([createdAt])
   @@index([userId, createdAt])
 }
+
+model Complaint {
+  id              String   @id @default(cuid())
+  userId          String
+  machineId       String
+  dispenseId      String?
+  reason          String
+  description     String?
+  photo           String?
+  contactPhone    String?
+  whatsappConsent Boolean  @default(false)
+  status          String   @default("RECEIVED")
+  resolution      String?
+  resolvedById    String?
+  resolvedByName  String?
+  courtesyId      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([machineId, status])
+  @@index([status, createdAt])
+}
+
+model ComplaintMessage {
+  id          String   @id @default(cuid())
+  complaintId String
+  authorId    String?
+  authorRole  String
+  body        String
+  createdAt   DateTime @default(now())
+
+  @@index([complaintId, createdAt])
+}
