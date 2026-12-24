@@ -37,9 +37,9 @@ const TECH_FIELDS = [
   { key: 'quartzCleaned', group: 'machine', label: '¿Se limpió el tubo de cuarzo?', type: 'bool', photo: 'optional' },
   { key: 'uvReplaced', group: 'machine', label: '¿Se cambió la lámpara UV?', type: 'bool', photo: (r) => (r.uvReplaced ? 'required' : 'optional') },
   { key: 'leaks', group: 'machine', label: '¿Hay fugas?', type: 'bool', photo: (r) => (r.leaks ? 'required' : 'optional') },
-  { key: 'pumpPressurePsi', group: 'machine', label: 'Presión de la bomba (psi)', type: 'number', max: 500, photo: 'optional' },
-  { key: 'fillSeconds', group: 'machine', label: 'Segundos para llenar 20 L', type: 'number', max: 3600, photo: 'optional' },
-  { key: 'volumeOk', group: 'machine', label: '¿Salieron 20 L reales?', type: 'bool', photo: 'optional' },
+  { key: 'volume5Ok', group: 'machine', label: '¿Salen 5 L reales?', type: 'bool', photo: 'optional' },
+  { key: 'volume10Ok', group: 'machine', label: '¿Salen 10 L reales?', type: 'bool', photo: 'optional' },
+  { key: 'volume20Ok', group: 'machine', label: '¿Salen 20 L reales?', type: 'bool', photo: 'optional' },
   { key: 'partnerSanitizationOk', group: 'machine', label: '¿La sanitización semanal se ve bien?', type: 'bool', photo: (r) => (r.partnerSanitizationOk === false ? 'required' : 'optional') },
   { key: 'valveClocks', group: 'machine', label: 'Relojes de las válvulas', type: 'photo', photo: 'optional' },
 ];
@@ -48,7 +48,8 @@ const TECH_FIELDS = [
 const LEGACY_LABELS = {
   rawChlorinePresent: '¿El agua cruda trae cloro?', chlorineAfterCarbon: '¿Hay cloro después del carbón?',
   backwashDone: 'Retrolavado del filtro realizado', softenerRegenerated: 'Regeneración del suavizador realizada',
-  deepSanitized: '¿Sanitizado profundo hecho?',
+  deepSanitized: '¿Sanitizado profundo hecho?', pumpPressurePsi: 'Presión de la bomba (psi)',
+  fillSeconds: 'Segundos para llenar 20 L', volumeOk: '¿Salieron 20 L reales?',
 };
 const FIELD_LABELS = { ...LEGACY_LABELS, ...Object.fromEntries(TECH_FIELDS.map((field) => [field.key, field.label])) };
 

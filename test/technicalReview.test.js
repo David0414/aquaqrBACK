@@ -10,7 +10,7 @@ function fullReadings(overrides = {}) {
     chlorineIn: 0.8, chlorineSoft: 0, freeChlorine: 0.5, ph: 7.2,
     sedimentFilter: 'Limpio', carbonFilter: 'Bien', softenerSalt: 'Bien', membraneReplaced: false,
     uvOn: true, quartzCleaned: true, uvReplaced: false, leaks: false,
-    pumpPressurePsi: 90, fillSeconds: 95, volumeOk: true, partnerSanitizationOk: true,
+    volume5Ok: true, volume10Ok: true, volume20Ok: true, partnerSanitizationOk: true,
     ...overrides,
   };
 }
@@ -76,4 +76,10 @@ test('aplana fotos y nombra conceptos viejos', () => {
   assert.equal(list[0].label, 'pH del producto');
   assert.equal(list[1].label, 'Retrolavado del filtro realizado');
   assert.equal(list[2].label, 'Foto extra');
+});
+
+test('confirma 5, 10 y 20 litros; ya no pide presión ni segundos', () => {
+  const readings = fullReadings({ volume10Ok: undefined });
+  assert.throws(() => buildTechnicalReview({ readings, photos: requiredPhotos(readings) }), /Falta capturar: ¿Salen 10 L reales\?/);
+  assert.ok(!TECH_FIELDS.some((f) => f.key === 'pumpPressurePsi' || f.key === 'fillSeconds'));
 });
