@@ -12,22 +12,24 @@ const MAX_EXTRA_PHOTOS = 3;
 // y después lo que se revisa en la máquina.
 // photo: 'required' (siempre), 'optional', o una función que decide según lo capturado.
 // range: valores fuera de rango se guardan y se marcan, pero no bloquean el registro.
+// Entrada: NOM-127-SSA1-2021. Salida: cloro libre NOM-201-SSA1-2015 (máx. 0.1); pH y TDS NOM-127.
+// Suavizador: control interno.
 const changed = (value) => value === 'Se cambió' || value === 'Se rellenó' || value === true;
 const TECH_FIELDS = [
   // Muestras: TDS (medidor de pluma, la foto muestra el número)
-  { key: 'tdsIn', group: 'samples', test: 'TDS', point: 'Entrada', label: 'TDS de entrada (ppm)', type: 'number', max: 5000, photo: 'required' },
+  { key: 'tdsIn', group: 'samples', test: 'TDS', point: 'Entrada', label: 'TDS de entrada (ppm)', type: 'number', max: 5000, photo: 'required', range: { max: 1000, unit: 'ppm' } },
   { key: 'tdsSoft', group: 'samples', test: 'TDS', point: 'Después del suavizador', label: 'TDS después del suavizador (ppm)', type: 'number', max: 5000, photo: 'required' },
-  { key: 'tdsOut', group: 'samples', test: 'TDS', point: 'Salida', label: 'TDS del producto (ppm)', type: 'number', max: 5000, photo: 'required', range: { min: 50, max: 300, unit: 'ppm' } },
+  { key: 'tdsOut', group: 'samples', test: 'TDS', point: 'Salida', label: 'TDS del producto (ppm)', type: 'number', max: 5000, photo: 'required', range: { max: 1000, unit: 'ppm' } },
   // Dureza (kit de gotas: solo el número)
-  { key: 'hardnessIn', group: 'samples', test: 'Dureza', point: 'Entrada', label: 'Dureza de entrada (mg/L)', type: 'number', max: 5000, photo: 'none' },
-  { key: 'hardnessOut', group: 'samples', test: 'Dureza', point: 'Después del suavizador', label: 'Dureza después del suavizador (mg/L)', type: 'number', max: 5000, photo: 'none', range: { max: 200, unit: 'mg/L' } },
+  { key: 'hardnessIn', group: 'samples', test: 'Dureza', point: 'Entrada', label: 'Dureza de entrada (mg/L)', type: 'number', max: 5000, photo: 'none', range: { max: 500, unit: 'mg/L' } },
+  { key: 'hardnessOut', group: 'samples', test: 'Dureza', point: 'Después del suavizador', label: 'Dureza después del suavizador (mg/L)', type: 'number', max: 5000, photo: 'none', range: { max: 50, unit: 'mg/L' } },
   // Cloro (kit de color: foto del vaso)
-  { key: 'chlorineIn', group: 'samples', test: 'Cloro', point: 'Entrada', label: 'Cloro de entrada (mg/L)', type: 'number', max: 50, photo: 'required' },
+  { key: 'chlorineIn', group: 'samples', test: 'Cloro', point: 'Entrada', label: 'Cloro de entrada (mg/L)', type: 'number', max: 50, photo: 'required', range: { min: 0.2, max: 1.5, unit: 'mg/L' } },
   { key: 'chlorineAddedMl', group: 'samples', test: 'Cloro', point: 'Cloro agregado al tanque', label: 'Cloro agregado al tanque (ml)', type: 'number', max: 1000, photo: 'optional', when: (r) => r.chlorineIn === 0 },
   { key: 'chlorineSoft', group: 'samples', test: 'Cloro', point: 'Después del suavizador', label: 'Cloro después del suavizador (mg/L)', type: 'number', max: 50, photo: 'required', range: { max: 0.1, unit: 'mg/L' } },
-  { key: 'freeChlorine', group: 'samples', test: 'Cloro', point: 'Salida', label: 'Cloro libre en producto (mg/L)', type: 'number', max: 50, photo: 'required', range: { min: 0.2, max: 1.5, unit: 'mg/L' } },
+  { key: 'freeChlorine', group: 'samples', test: 'Cloro', point: 'Salida', label: 'Cloro libre del producto (mg/L)', type: 'number', max: 50, photo: 'required', range: { max: 0.1, unit: 'mg/L' } },
   // pH (la ósmosis baja el pH: se mide en entrada y salida)
-  { key: 'phIn', group: 'samples', test: 'pH', point: 'Entrada', label: 'pH de entrada', type: 'number', max: 14, photo: 'required' },
+  { key: 'phIn', group: 'samples', test: 'pH', point: 'Entrada', label: 'pH de entrada', type: 'number', max: 14, photo: 'required', range: { min: 6.5, max: 8.5, unit: 'pH' } },
   { key: 'ph', group: 'samples', test: 'pH', point: 'Salida', label: 'pH del producto', type: 'number', max: 14, photo: 'required', range: { min: 6.5, max: 8.5, unit: 'pH' } },
   // En la máquina: foto solo si se cambió, se rellenó o hay un problema
   { key: 'sedimentFilter', group: 'machine', label: 'Filtro de sedimentos', type: 'select', options: ['Limpio', 'Sucio', 'Se cambió'], photo: (r) => (r.sedimentFilter === 'Se cambió' ? 'required' : 'optional') },

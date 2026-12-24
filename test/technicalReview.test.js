@@ -7,7 +7,7 @@ const PHOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
 function fullReadings(overrides = {}) {
   return {
     tdsIn: 420, tdsSoft: 430, tdsOut: 120, hardnessIn: 250, hardnessOut: 40,
-    chlorineIn: 0.8, chlorineSoft: 0, freeChlorine: 0.5, phIn: 7.6, ph: 7.2,
+    chlorineIn: 0.8, chlorineSoft: 0, freeChlorine: 0, phIn: 7.6, ph: 7.2,
     sedimentFilter: 'Limpio', carbonFilter: 'Bien', softenerSalt: 'Bien', membraneReplaced: false,
     uvOn: true, quartzCleaned: true, uvReplaced: false, leaks: false,
     volume5Ok: true, volume10Ok: true, volume20Ok: true, partnerSanitizationOk: true,
@@ -65,9 +65,9 @@ test('cambios en la máquina sí exigen foto', () => {
 });
 
 test('marca fuera de rango sin bloquear, incluido el cloro después del suavizador', () => {
-  const readings = fullReadings({ ph: 9.1, freeChlorine: 0.1, tdsOut: 320, hardnessOut: 230, chlorineSoft: 0.5 });
+  const readings = fullReadings({ ph: 9.1, freeChlorine: 0.3, tdsOut: 1200, hardnessOut: 80, chlorineSoft: 0.5, hardnessIn: 600, chlorineIn: 2 });
   const { data } = buildTechnicalReview({ readings, photos: requiredPhotos(readings) });
-  assert.deepEqual(data.outOfRange.sort(), ['chlorineSoft', 'freeChlorine', 'hardnessOut', 'ph', 'tdsOut']);
+  assert.deepEqual(data.outOfRange.sort(), ['chlorineIn', 'chlorineSoft', 'freeChlorine', 'hardnessIn', 'hardnessOut', 'ph', 'tdsOut']);
 });
 
 test('aplana fotos y nombra conceptos viejos', () => {
