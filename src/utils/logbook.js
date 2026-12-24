@@ -1,6 +1,6 @@
 // src/utils/logbook.js
 // Bitácoras para COFEPRIS en PDF: mantenimiento, limpieza/sanitización y análisis de agua.
-const { TECH_FIELDS, flattenPhotos } = require('./technicalReview');
+const { FIELD_LABELS, flattenPhotos } = require('./technicalReview');
 
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const DAY_MS = 86400000;
@@ -117,15 +117,15 @@ function describeRecord(record) {
     const actions = TECH_ACTIONS.filter((item) => item.test(data[item.key])).map((item) => item.label);
     const lines = [`Acciones: ${actions.length ? actions.join('; ') : 'Revisión sin cambios de consumibles'}`];
     const readings = [];
-    if (data.tdsIn != null || data.tdsOut != null) readings.push(`TDS entrada ${data.tdsIn ?? '—'} ppm / producto ${data.tdsOut ?? '—'} ppm${data.rejectionPercent != null ? ` (rechazo ${data.rejectionPercent}%)` : ''}`);
+    if (data.tdsIn != null || data.tdsOut != null) readings.push(`TDS entrada ${data.tdsIn ?? '—'}${data.tdsSoft != null ? ` / suavizador ${data.tdsSoft}` : ''} / producto ${data.tdsOut ?? '—'} ppm${data.rejectionPercent != null ? ` (rechazo ${data.rejectionPercent}%)` : ''}`);
+    if (data.hardnessIn != null || data.hardnessOut != null) readings.push(`dureza entrada ${data.hardnessIn ?? '—'} / suavizador ${data.hardnessOut ?? '—'} mg/L`);
+    if (data.chlorineIn != null || data.chlorineSoft != null) readings.push(`cloro entrada ${data.chlorineIn ?? '—'} / suavizador ${data.chlorineSoft ?? '—'} mg/L${data.chlorineAddedMl != null ? ` (se agregaron ${data.chlorineAddedMl} ml)` : ''}`);
+    if (data.freeChlorine != null) readings.push(`cloro libre producto ${data.freeChlorine} mg/L`);
     if (data.ph != null) readings.push(`pH ${data.ph}`);
-    if (data.freeChlorine != null) readings.push(`cloro libre ${data.freeChlorine} mg/L`);
-    if (data.hardnessOut != null) readings.push(`dureza salida ${data.hardnessOut} mg/L`);
     if (readings.length) lines.push(`Lecturas: ${readings.join(' · ')}`);
     lines.push(`Lámpara UV enciende: ${yesNo(data.uvOn)} · Fugas: ${yesNo(data.leaks)}`);
     if (Array.isArray(data.outOfRange) && data.outOfRange.length) {
-      const labels = Object.fromEntries(TECH_FIELDS.map((field) => [field.key, field.label]));
-      lines.push(`Fuera de rango: ${data.outOfRange.map((key) => labels[key] || key).join(', ')}`);
+      lines.push(`Fuera de rango: ${data.outOfRange.map((key) => FIELD_LABELS[key] || key).join(', ')}`);
     }
     if (record.notes) lines.push(`Observaciones: ${record.notes}`);
     const photoKeys = TECH_ACTIONS.filter((item) => item.test(data[item.key])).map((item) => item.key);
