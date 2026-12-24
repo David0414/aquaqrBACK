@@ -2,6 +2,7 @@
 const { flattenPhotos } = require('../utils/technicalReview');
 const express = require('express');
 const { prisma } = require('../db');
+const { ensureUser } = require('../utils/ensureAccount');
 const { requireAuth } = require('../utils/auth');
 const {
   getManagementPrincipal, canRecordFullMaintenance, requireManagement, requireAdministrator, requireManagedMachine, machineScope, normalizeMachineId,
@@ -15,6 +16,8 @@ const { SECTIONS, parseSections, resolveRange, canDownloadLogbook, buildEvent } 
 const { renderLogbookPdf } = require('../utils/logbookPdf');
 
 const router = express.Router();
+// Se carga al usarse para no crear una dependencia circular entre rutas.
+const findPartnerAccount = (input) => require('./management').findPartnerAccount(input);
 
 function send(res, error, label) {
   const status = error.statusCode || 500;
@@ -170,9 +173,14 @@ router.put('/machines/:id/sanitizer', requireManagedMachine(), async (req, res) 
     const email = String(req.body?.email || '').trim().toLowerCase();
     let sanitizerUserId = null;
     if (email) {
-      const user = await prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } }, select: { id: true } });
-      if (!user) throw fail('Ese correo no está registrado en la app. Pídele que se registre primero.', 404);
-      sanitizerUserId = user.id;
+      // La cuenta se busca en Clerk (correo verificado): en la base el correo puede estar vacío.
+      let account;
+      try { account = await findPartnerAccount({ email }); }
+      catch { throw fail('Ese correo no está registrado en la app. Pídele que se registre primero.', 404); }
+      const name = [account.firstName, account.lastName].filter(Boolean).join(' ') || account.username || null;
+      await ensureUser(prisma, account.id);
+      await prisma.user.update({ where: { id: account.id }, data: { email, ...(name ? { name } : {}) } });
+      sanitizerUserId = account.id;
     }
     await prisma.machineMaintenance.upsert({ where: { machineId: req.managedMachine.id },
       update: { sanitizerUserId }, create: { machineId: req.managedMachine.id, sanitizerUserId } });
