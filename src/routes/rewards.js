@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { prisma } = require('../db');
+const { ensureUserAndWallet } = require('../utils/ensureAccount');
 const { requireAuth } = require('../utils/auth');
 const { membershipQuote, membershipMachine, membershipContext, activeMembershipWhere } = require('../utils/memberships');
 const { purchaseMembership } = require('../utils/membershipPurchase');
@@ -29,18 +30,7 @@ router.get('/summary', requireAuth, async (req, res) => {
   try {
     const { userId, email, name } = req.auth;
 
-    // Primero el usuario y después su monedero: el monedero depende del usuario
-    // y en una cuenta nueva no se pueden crear al mismo tiempo.
-    await prisma.user.upsert({
-      where: { id: userId },
-      update: { email, name },
-      create: { id: userId, email, name },
-    });
-    await prisma.wallet.upsert({
-      where: { userId },
-      update: {},
-      create: { userId, balanceCents: 0, bonusBalanceCents: 0 },
-    });
+    await ensureUserAndWallet(prisma, userId);
 
     const catalog = await getPromotionCatalog(prisma);
     const context = req.query.membershipContext === '1'
@@ -205,18 +195,7 @@ router.put('/selection', requireAuth, async (req, res) => {
     const { userId, email, name } = req.auth;
     const promotionKeys = Array.isArray(req.body?.promotionKeys) ? req.body.promotionKeys : [];
 
-    // Primero el usuario y después su monedero: el monedero depende del usuario
-    // y en una cuenta nueva no se pueden crear al mismo tiempo.
-    await prisma.user.upsert({
-      where: { id: userId },
-      update: { email, name },
-      create: { id: userId, email, name },
-    });
-    await prisma.wallet.upsert({
-      where: { userId },
-      update: {},
-      create: { userId, balanceCents: 0, bonusBalanceCents: 0 },
-    });
+    await ensureUserAndWallet(prisma, userId);
 
     const promotions = await getPromotionCatalog(prisma);
     const result = await saveUserPromotionSelections(prisma, userId, promotionKeys, new Date(), promotions);
@@ -236,18 +215,7 @@ router.post('/membership/purchase', requireAuth, async (req, res) => {
     const { userId, email, name } = req.auth;
     const promotionKey = String(req.body?.promotionKey || '').trim();
 
-    // Primero el usuario y después su monedero: el monedero depende del usuario
-    // y en una cuenta nueva no se pueden crear al mismo tiempo.
-    await prisma.user.upsert({
-      where: { id: userId },
-      update: { email, name },
-      create: { id: userId, email, name },
-    });
-    await prisma.wallet.upsert({
-      where: { userId },
-      update: {},
-      create: { userId, balanceCents: 0, bonusBalanceCents: 0 },
-    });
+    await ensureUserAndWallet(prisma, userId);
 
     const promotions = await getPromotionCatalog(prisma);
     const promotion = getPromotionByKey(promotions, promotionKey);

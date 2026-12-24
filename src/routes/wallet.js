@@ -2,6 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const { prisma } = require('../db');
+const { ensureUserAndWallet } = require('../utils/ensureAccount');
 
 const { requireAuth } = require('../utils/auth'); // tu middleware que llena req.auth
 const { ensureWelcomeReward, settleMonthlyRewards } = require('../utils/rewards');
@@ -11,19 +12,9 @@ router.get('/me/wallet', requireAuth, async (req, res) => {
   try {
     const { userId, email, name } = req.auth; // lo pone requireAuth
 
-    // 1) Asegura usuario
-    await prisma.user.upsert({
-      where: { id: userId },
-      update: { email, name },
-      create: { id: userId, email, name },
-    });
-
-    // 2) Asegura wallet 1:1
-    const wallet = await prisma.wallet.upsert({
-      where: { userId },      // <- requiere userId @unique en Wallet
-      update: {},
-      create: { userId, balanceCents: 0, bonusBalanceCents: 0 },
-    });
+    // Asegura usuario y monedero (seguro aunque lleguen varias peticiones juntas)
+    await ensureUserAndWallet(prisma, userId);
+    const wallet = await prisma.wallet.findUnique({ where: { userId } });
 
     await ensureWelcomeReward(prisma, userId, null, req.query.machineId);
     await settleMonthlyRewards(prisma, userId);

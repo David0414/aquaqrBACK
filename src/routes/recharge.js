@@ -3,6 +3,7 @@ const express = require('express');
 const router = express.Router();
 const Stripe = require('stripe');
 const { prisma } = require('../db');
+const ensureAccount = require('../utils/ensureAccount');
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'stripe-not-configured', {
   apiVersion: '2024-06-20',
@@ -24,18 +25,8 @@ const {
  * ---------------------------------------------------------------------------*/
 
 /** Crea/actualiza el usuario (PK = Clerk ID) y asegura wallet existente. */
-async function ensureUserAndWallet({ userId, email, name }) {
-  await prisma.user.upsert({
-    where: { id: userId },
-    update: { email, name },
-    create: { id: userId, email, name },
-  });
-
-  await prisma.wallet.upsert({
-    where: { userId },
-    update: {},
-    create: { userId, balanceCents: 0, bonusBalanceCents: 0 },
-  });
+async function ensureUserAndWallet({ userId }) {
+  await ensureAccount.ensureUserAndWallet(prisma, userId);
 }
 
 function normalizeMachineId(value) {

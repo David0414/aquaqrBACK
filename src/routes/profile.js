@@ -3,6 +3,7 @@ const express = require('express');
 const router = express.Router();
 
 const { prisma } = require('../db');      // usa el singleton
+const { ensureUser } = require('../utils/ensureAccount');
 const { requireAuth } = require('../utils/auth');
 
 /**
@@ -14,10 +15,9 @@ router.get('/', requireAuth, async (req, res) => {
     const { userId } = req.auth;
 
     // Asegura que exista el registro del usuario
-    const user = await prisma.user.upsert({
+    await ensureUser(prisma, userId);
+    const user = await prisma.user.findUnique({
       where: { id: userId },
-      update: {},
-      create: { id: userId },
       select: {
         email: true,
         name: true,
@@ -71,10 +71,10 @@ router.put('/', requireAuth, async (req, res) => {
 
     const name = rawName.length > 0 ? rawName : null;
 
-    const user = await prisma.user.upsert({
+    await ensureUser(prisma, userId);
+    const user = await prisma.user.update({
       where: { id: userId },
-      update: { email, name, phone },
-      create: { id: userId, email, name, phone },
+      data: { email, name, phone },
       select: {
         email: true,
         name: true,
