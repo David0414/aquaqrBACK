@@ -7,7 +7,7 @@ const PHOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
 function fullReadings(overrides = {}) {
   return {
     tdsIn: 420, tdsSoft: 430, tdsOut: 120, hardnessIn: 250, hardnessOut: 40,
-    chlorineIn: 0.8, chlorineSoft: 0, freeChlorine: 0.5, ph: 7.2,
+    chlorineIn: 0.8, chlorineSoft: 0, freeChlorine: 0.5, phIn: 7.6, ph: 7.2,
     sedimentFilter: 'Limpio', carbonFilter: 'Bien', softenerSalt: 'Bien', membraneReplaced: false,
     uvOn: true, quartzCleaned: true, uvReplaced: false, leaks: false,
     volume5Ok: true, volume10Ok: true, volume20Ok: true, partnerSanitizationOk: true,
@@ -24,10 +24,10 @@ function requiredPhotos(readings, skip = []) {
   return { byField, extra: [] };
 }
 
-test('una revisión normal pide solo 9 fotos', () => {
+test('una revisión normal pide solo 10 fotos', () => {
   const readings = fullReadings();
   const photos = requiredPhotos(readings);
-  assert.deepEqual(Object.keys(photos.byField).sort(), ['chlorineIn', 'chlorineSoft', 'freeChlorine', 'ph', 'tdsIn', 'tdsOut', 'tdsSoft', 'uvOn', 'softenerSalt'].sort());
+  assert.deepEqual(Object.keys(photos.byField).sort(), ['chlorineIn', 'chlorineSoft', 'freeChlorine', 'ph', 'tdsIn', 'tdsOut', 'tdsSoft', 'uvOn', 'softenerSalt', 'phIn'].sort());
   const { data } = buildTechnicalReview({ readings, photos });
   assert.equal(data.rejectionPercent, 71.4);
   assert.deepEqual(data.outOfRange, []);

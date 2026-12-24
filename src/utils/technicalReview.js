@@ -26,7 +26,8 @@ const TECH_FIELDS = [
   { key: 'chlorineAddedMl', group: 'samples', test: 'Cloro', point: 'Cloro agregado al tanque', label: 'Cloro agregado al tanque (ml)', type: 'number', max: 1000, photo: 'optional', when: (r) => r.chlorineIn === 0 },
   { key: 'chlorineSoft', group: 'samples', test: 'Cloro', point: 'Después del suavizador', label: 'Cloro después del suavizador (mg/L)', type: 'number', max: 50, photo: 'required', range: { max: 0.1, unit: 'mg/L' } },
   { key: 'freeChlorine', group: 'samples', test: 'Cloro', point: 'Salida', label: 'Cloro libre en producto (mg/L)', type: 'number', max: 50, photo: 'required', range: { min: 0.2, max: 1.5, unit: 'mg/L' } },
-  // pH
+  // pH (la ósmosis baja el pH: se mide en entrada y salida)
+  { key: 'phIn', group: 'samples', test: 'pH', point: 'Entrada', label: 'pH de entrada', type: 'number', max: 14, photo: 'required' },
   { key: 'ph', group: 'samples', test: 'pH', point: 'Salida', label: 'pH del producto', type: 'number', max: 14, photo: 'required', range: { min: 6.5, max: 8.5, unit: 'pH' } },
   // En la máquina: foto solo si se cambió, se rellenó o hay un problema
   { key: 'sedimentFilter', group: 'machine', label: 'Filtro de sedimentos', type: 'select', options: ['Limpio', 'Sucio', 'Se cambió'], photo: (r) => (r.sedimentFilter === 'Se cambió' ? 'required' : 'optional') },

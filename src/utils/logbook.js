@@ -121,7 +121,7 @@ function describeRecord(record) {
     if (data.hardnessIn != null || data.hardnessOut != null) readings.push(`dureza entrada ${data.hardnessIn ?? '—'} / suavizador ${data.hardnessOut ?? '—'} mg/L`);
     if (data.chlorineIn != null || data.chlorineSoft != null) readings.push(`cloro entrada ${data.chlorineIn ?? '—'} / suavizador ${data.chlorineSoft ?? '—'} mg/L${data.chlorineAddedMl != null ? ` (se agregaron ${data.chlorineAddedMl} ml)` : ''}`);
     if (data.freeChlorine != null) readings.push(`cloro libre producto ${data.freeChlorine} mg/L`);
-    if (data.ph != null) readings.push(`pH ${data.ph}`);
+    if (data.ph != null) readings.push(`pH ${data.phIn != null ? `entrada ${data.phIn} / salida ` : ''}${data.ph}`);
     if (readings.length) lines.push(`Lecturas: ${readings.join(' · ')}`);
     lines.push(`Lámpara UV enciende: ${yesNo(data.uvOn)} · Fugas: ${yesNo(data.leaks)}`);
     if (Array.isArray(data.outOfRange) && data.outOfRange.length) {
