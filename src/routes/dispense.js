@@ -4,6 +4,7 @@ const router = express.Router();
 const net = require('net');
 
 const { prisma } = require('../db');           // 👈 usa el singleton SIEMPRE
+const ensureAccount = require('../utils/ensureAccount');
 const { requireAuth } = require('../utils/auth');
 const { requireAuthOrMonitorAdmin } = require('../utils/monitorAdmin');
 const { getManagementPrincipal, getManagedMachine, requireManagedMachine, sendAccessError } = require('../utils/managementAccess');
@@ -76,18 +77,7 @@ const VALID_PROCESS_STAGE_CODES = new Set(['01', '02', '03', '04', '05', '06', '
 /* Utils                                                                         */
 /* ----------------------------------------------------------------------------- */
 async function ensureUserAndWallet(userId) {
-  // Crea User/Wallet si no existen (id = userId de Clerk, está bien que no sea cuid)
-  await prisma.user.upsert({
-    where: { id: userId },
-    update: {},
-    create: { id: userId },
-  });
-
-  await prisma.wallet.upsert({
-    where: { userId },
-    update: {},
-    create: { userId, balanceCents: 0, bonusBalanceCents: 0 },
-  });
+  await ensureAccount.ensureUserAndWallet(prisma, userId);
 }
 
 function totalForLiters(ltrs, pricing = PRICE_PER_LITER_CENTS) {

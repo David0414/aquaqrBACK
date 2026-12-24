@@ -517,18 +517,24 @@ async function ensureWelcomeReward(client, userId, promotions = null, machineId 
   if (already) return null;
   const amountCents = await welcomeGarrafonCents(client, machineId);
 
-  return client.$transaction(async (tx) => {
-    return applyRewardCreditTx(tx, {
-      userId,
-      promotionKey: welcomePromotion.key,
-      externalId: `reward:welcome:${userId}`,
-      amountCents,
-      description: 'Bonificacion de bienvenida: primer garrafon gratis',
-      metadata: {
-        rule: 'welcome',
-      },
+  try {
+    return await client.$transaction(async (tx) => {
+      return applyRewardCreditTx(tx, {
+        userId,
+        promotionKey: welcomePromotion.key,
+        externalId: `reward:welcome:${userId}`,
+        amountCents,
+        description: 'Bonificacion de bienvenida: primer garrafon gratis',
+        metadata: {
+          rule: 'welcome',
+        },
+      });
     });
-  });
+  } catch (error) {
+    // Si dos peticiones llegaron juntas, la otra ya dio el regalo: no es error.
+    if (error?.code === 'P2002') return null;
+    throw error;
+  }
 }
 
 async function getMonthlyCompletedDispenseStats(client, userId, fromDate, toDate) {

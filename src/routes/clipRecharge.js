@@ -1,5 +1,6 @@
 const express = require('express');
 const { prisma } = require('../db');
+const { ensureUser } = require('../utils/ensureAccount');
 const { requireAuth } = require('../utils/auth');
 const { UUID } = require('../utils/clip');
 const { reconcileClipRecharge } = require('../utils/clipSettlement');
@@ -25,7 +26,7 @@ router.post('/clip/prepare', requireAuth, async (req, res) => {
       if (previous.amountCents !== amountCents || previous.clipFlow !== 'TRANSPARENT' || previous.clipEnvironment !== environment) return res.status(409).json({ error: 'Esta solicitud corresponde a otro pago.' });
       return res.json(paymentResponse(previous));
     }
-    await prisma.user.upsert({ where: { id: userId }, update: {}, create: { id: userId } });
+    await ensureUser(prisma, userId);
     const catalog = await getPromotionCatalog(prisma);
     const selection = await getUserPromotionSelectionState(prisma, userId, new Date(), catalog);
     const bonus = getRechargeBonusOffer(amountCents, selection.selectedPromotionKeys, catalog);
