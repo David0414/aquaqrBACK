@@ -65,7 +65,7 @@ test('cambios en la máquina sí exigen foto', () => {
 });
 
 test('marca fuera de rango sin bloquear, incluido el cloro después del suavizador', () => {
-  const readings = fullReadings({ ph: 9.1, freeChlorine: 0.3, tdsOut: 1200, hardnessOut: 80, chlorineSoft: 0.5, hardnessIn: 600, chlorineIn: 2 });
+  const readings = fullReadings({ ph: 9.1, freeChlorine: 0.3, tdsOut: 400, hardnessOut: 80, chlorineSoft: 0.5, hardnessIn: 600, chlorineIn: 2 });
   const { data } = buildTechnicalReview({ readings, photos: requiredPhotos(readings) });
   assert.deepEqual(data.outOfRange.sort(), ['chlorineIn', 'chlorineSoft', 'freeChlorine', 'hardnessIn', 'hardnessOut', 'ph', 'tdsOut']);
 });

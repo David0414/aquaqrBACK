@@ -19,7 +19,7 @@ const TECH_FIELDS = [
   // Muestras: TDS (medidor de pluma, la foto muestra el número)
   { key: 'tdsIn', group: 'samples', test: 'TDS', point: 'Entrada', label: 'TDS de entrada (ppm)', type: 'number', max: 5000, photo: 'required', range: { max: 1000, unit: 'ppm' } },
   { key: 'tdsSoft', group: 'samples', test: 'TDS', point: 'Después del suavizador', label: 'TDS después del suavizador (ppm)', type: 'number', max: 5000, photo: 'required' },
-  { key: 'tdsOut', group: 'samples', test: 'TDS', point: 'Salida', label: 'TDS del producto (ppm)', type: 'number', max: 5000, photo: 'required', range: { max: 1000, unit: 'ppm' } },
+  { key: 'tdsOut', group: 'samples', test: 'TDS', point: 'Salida', label: 'TDS del producto (ppm)', type: 'number', max: 5000, photo: 'required', range: { max: 350, unit: 'ppm' } },
   // Dureza (kit de gotas: solo el número)
   { key: 'hardnessIn', group: 'samples', test: 'Dureza', point: 'Entrada', label: 'Dureza de entrada (mg/L)', type: 'number', max: 5000, photo: 'none', range: { max: 500, unit: 'mg/L' } },
   { key: 'hardnessOut', group: 'samples', test: 'Dureza', point: 'Después del suavizador', label: 'Dureza después del suavizador (mg/L)', type: 'number', max: 5000, photo: 'none', range: { max: 50, unit: 'mg/L' } },
