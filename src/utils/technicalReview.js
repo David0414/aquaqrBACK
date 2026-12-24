@@ -31,7 +31,7 @@ const TECH_FIELDS = [
   // En la máquina: foto solo si se cambió, se rellenó o hay un problema
   { key: 'sedimentFilter', group: 'machine', label: 'Filtro de sedimentos', type: 'select', options: ['Limpio', 'Sucio', 'Se cambió'], photo: (r) => (r.sedimentFilter === 'Se cambió' ? 'required' : 'optional') },
   { key: 'carbonFilter', group: 'machine', label: 'Filtro mixto (carbón)', type: 'select', options: ['Bien', 'Sucio', 'Se cambió'], photo: (r) => (r.carbonFilter === 'Se cambió' ? 'required' : 'optional') },
-  { key: 'softenerSalt', group: 'machine', label: 'Sal del suavizador', type: 'select', options: ['Bien', 'Se rellenó'], photo: (r) => (r.softenerSalt === 'Se rellenó' ? 'required' : 'optional') },
+  { key: 'softenerSalt', group: 'machine', label: 'Sal del suavizador', type: 'select', options: ['Bien', 'Se rellenó'], photo: 'required', hint: 'Foto del tanque de salmuera' },
   { key: 'membraneReplaced', group: 'machine', label: '¿Se cambió la membrana?', type: 'bool', photo: (r) => (r.membraneReplaced ? 'required' : 'optional') },
   { key: 'uvOn', group: 'machine', label: '¿La lámpara UV enciende?', type: 'bool', photo: 'required' },
   { key: 'quartzCleaned', group: 'machine', label: '¿Se limpió el tubo de cuarzo?', type: 'bool', photo: 'optional' },

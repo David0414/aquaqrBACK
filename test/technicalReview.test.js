@@ -24,10 +24,10 @@ function requiredPhotos(readings, skip = []) {
   return { byField, extra: [] };
 }
 
-test('una revisión normal pide solo 8 fotos', () => {
+test('una revisión normal pide solo 9 fotos', () => {
   const readings = fullReadings();
   const photos = requiredPhotos(readings);
-  assert.deepEqual(Object.keys(photos.byField).sort(), ['chlorineIn', 'chlorineSoft', 'freeChlorine', 'ph', 'tdsIn', 'tdsOut', 'tdsSoft', 'uvOn'].sort());
+  assert.deepEqual(Object.keys(photos.byField).sort(), ['chlorineIn', 'chlorineSoft', 'freeChlorine', 'ph', 'tdsIn', 'tdsOut', 'tdsSoft', 'uvOn', 'softenerSalt'].sort());
   const { data } = buildTechnicalReview({ readings, photos });
   assert.equal(data.rejectionPercent, 71.4);
   assert.deepEqual(data.outOfRange, []);
