@@ -1,75 +1,85 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { TECH_FIELDS, buildTechnicalReview, flattenPhotos } = require('../src/utils/technicalReview');
+const { TECH_FIELDS, buildTechnicalReview, flattenPhotos, photoRule } = require('../src/utils/technicalReview');
 
 const PHOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
 
 function fullReadings(overrides = {}) {
-  const values = {
-    rawChlorinePresent: true, tdsIn: 420, hardnessIn: 250, sedimentFilter: 'Limpio', carbonFilter: 'Bien',
-    chlorineAfterCarbon: false, softenerSalt: 'Bien', hardnessOut: 40, tdsOut: 120, ph: 7.2, freeChlorine: 0.5,
-    pumpPressurePsi: 90, fillSeconds: 95, volumeOk: true, uvOn: true, quartzCleaned: true, uvReplaced: false,
-    leaks: false, deepSanitized: true, partnerSanitizationOk: true,
-    backwashDone: true, softenerRegenerated: false, membraneReplaced: false,
+  return {
+    tdsIn: 420, tdsSoft: 430, tdsOut: 120, hardnessIn: 250, hardnessOut: 40,
+    chlorineIn: 0.8, chlorineSoft: 0, freeChlorine: 0, phIn: 7.6, ph: 7.2,
+    sedimentFilter: 'Limpio', carbonFilter: 'Bien', softenerSalt: 'Bien', membraneReplaced: false,
+    uvOn: true, quartzCleaned: true, uvReplaced: false, leaks: false,
+    volume5Ok: true, volume10Ok: true, volume20Ok: true, partnerSanitizationOk: true,
+    ...overrides,
   };
-  return { ...values, ...overrides };
 }
 
-function photosFor(readings, skip = []) {
+function requiredPhotos(readings, skip = []) {
   const byField = {};
   for (const field of TECH_FIELDS) {
-    if (skip.includes(field.key)) continue;
-    if (field.when && !field.when(readings)) continue;
-    if (field.photoOptional) continue;
-    byField[field.key] = [PHOTO];
+    if (skip.includes(field.key) || (field.when && !field.when(readings))) continue;
+    if (photoRule(field, readings) === 'required') byField[field.key] = [PHOTO];
   }
   return { byField, extra: [] };
 }
 
-test('acepta una revisión completa con foto en cada concepto', () => {
+test('una revisión normal pide solo 10 fotos', () => {
   const readings = fullReadings();
-  const { data, photos } = buildTechnicalReview({ readings, photos: photosFor(readings) });
+  const photos = requiredPhotos(readings);
+  assert.deepEqual(Object.keys(photos.byField).sort(), ['chlorineIn', 'chlorineSoft', 'freeChlorine', 'ph', 'tdsIn', 'tdsOut', 'tdsSoft', 'uvOn', 'softenerSalt', 'phIn'].sort());
+  const { data } = buildTechnicalReview({ readings, photos });
   assert.equal(data.rejectionPercent, 71.4);
   assert.deepEqual(data.outOfRange, []);
-  assert.equal(Object.keys(photos.byField).length, TECH_FIELDS.filter((f) => !f.photoOptional).length - 1); // sin cloro agregado ni opcionales
+  assert.equal(data.formVersion, 2);
 });
 
-test('falla si falta la foto de un concepto', () => {
+test('falla si falta la foto de un medidor', () => {
   const readings = fullReadings();
-  assert.throws(() => buildTechnicalReview({ readings, photos: photosFor(readings, ['ph']) }), /Falta foto en: pH del producto/);
+  assert.throws(() => buildTechnicalReview({ readings, photos: requiredPhotos(readings, ['ph']) }), /Falta foto en: pH del producto/);
 });
 
-test('falla si falta capturar un concepto', () => {
-  const readings = fullReadings({ ph: '' });
-  assert.throws(() => buildTechnicalReview({ readings, photos: photosFor(readings) }), /Falta capturar: pH del producto/);
+test('la dureza va sin foto', () => {
+  const readings = fullReadings();
+  const photos = requiredPhotos(readings); photos.byField.hardnessIn = [PHOTO];
+  assert.throws(() => buildTechnicalReview({ readings, photos }), /no lleva foto: Dureza de entrada/);
 });
 
-test('el cloro agregado solo se pide si el agua cruda no trae cloro', () => {
-  const readings = fullReadings({ rawChlorinePresent: false, chlorineAddedMl: 6 });
-  assert.throws(() => buildTechnicalReview({ readings, photos: photosFor(readings, ['chlorineAddedMl']) }), /Falta foto en: Cloro agregado/);
-  const ok = buildTechnicalReview({ readings, photos: photosFor(readings) });
+test('falla si falta capturar una lectura', () => {
+  const readings = fullReadings({ tdsSoft: '' });
+  assert.throws(() => buildTechnicalReview({ readings, photos: requiredPhotos(readings) }), /Falta capturar: TDS después del suavizador/);
+});
+
+test('si la entrada no trae cloro, pide cuánto se agregó', () => {
+  const readings = fullReadings({ chlorineIn: 0 });
+  assert.throws(() => buildTechnicalReview({ readings, photos: requiredPhotos(readings) }), /Falta capturar: Cloro agregado/);
+  const ok = buildTechnicalReview({ readings: { ...readings, chlorineAddedMl: 6 }, photos: requiredPhotos(readings) });
   assert.equal(ok.data.chlorineAddedMl, 6);
 });
 
-test('marca fuera de rango sin bloquear', () => {
-  const readings = fullReadings({ ph: 9.1, freeChlorine: 0.1, tdsOut: 320, hardnessOut: 230 });
-  const { data } = buildTechnicalReview({ readings, photos: photosFor(readings) });
-  assert.deepEqual(data.outOfRange.sort(), ['freeChlorine', 'hardnessOut', 'ph', 'tdsOut']);
+test('cambios en la máquina sí exigen foto', () => {
+  const readings = fullReadings({ sedimentFilter: 'Se cambió', leaks: true });
+  assert.throws(() => buildTechnicalReview({ readings, photos: requiredPhotos(readings, ['leaks']) }), /Falta foto en: ¿Hay fugas\?/);
+  const { photos } = buildTechnicalReview({ readings, photos: requiredPhotos(readings) });
+  assert.ok(photos.byField.sedimentFilter && photos.byField.leaks);
 });
 
-test('aplana fotos viejas y nuevas', () => {
+test('marca fuera de rango sin bloquear, incluido el cloro después del suavizador', () => {
+  const readings = fullReadings({ ph: 9.1, freeChlorine: 0.3, tdsOut: 400, hardnessOut: 80, chlorineSoft: 0.5, hardnessIn: 600, chlorineIn: 2 });
+  const { data } = buildTechnicalReview({ readings, photos: requiredPhotos(readings) });
+  assert.deepEqual(data.outOfRange.sort(), ['chlorineIn', 'chlorineSoft', 'freeChlorine', 'hardnessIn', 'hardnessOut', 'ph', 'tdsOut']);
+});
+
+test('aplana fotos y nombra conceptos viejos', () => {
   assert.deepEqual(flattenPhotos([PHOTO]), [{ fieldKey: null, label: null, src: PHOTO }]);
-  const list = flattenPhotos({ byField: { ph: [PHOTO] }, extra: [PHOTO] });
+  const list = flattenPhotos({ byField: { ph: [PHOTO], backwashDone: [PHOTO] }, extra: [PHOTO] });
   assert.equal(list[0].label, 'pH del producto');
-  assert.equal(list[1].label, 'Foto extra');
+  assert.equal(list[1].label, 'Retrolavado del filtro realizado');
+  assert.equal(list[2].label, 'Foto extra');
 });
 
-test('membrana, retrolavado y regeneración no exigen foto pero sí respuesta', () => {
-  const readings = fullReadings({ membraneReplaced: undefined });
-  assert.throws(() => buildTechnicalReview({ readings, photos: photosFor(readings) }), /Falta capturar: ¿Se cambió la membrana\?/);
-  const ok = fullReadings({ membraneReplaced: true });
-  const withPhoto = photosFor(ok); withPhoto.byField.membraneReplaced = [PHOTO];
-  const { data, photos } = buildTechnicalReview({ readings: ok, photos: withPhoto });
-  assert.equal(data.membraneReplaced, true);
-  assert.equal(photos.byField.membraneReplaced.length, 1);
+test('confirma 5, 10 y 20 litros; ya no pide presión ni segundos', () => {
+  const readings = fullReadings({ volume10Ok: undefined });
+  assert.throws(() => buildTechnicalReview({ readings, photos: requiredPhotos(readings) }), /Falta capturar: ¿Salen 10 L reales\?/);
+  assert.ok(!TECH_FIELDS.some((f) => f.key === 'pumpPressurePsi' || f.key === 'fillSeconds'));
 });
